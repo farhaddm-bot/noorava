@@ -1,0 +1,21 @@
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies and build outputs
+node_modules/
+.next/
+dist/
+build/
+.venv/
+__pycache__/
+
+# Local files and sensitive data
+.DS_Store
+*.log
+/backups/
+/private-data/
+/uploads/
