@@ -1,0 +1,23 @@
+# توليد محتوای خودکار هدرها — سایت خیریه (استاتیک)
+
+# encoding
+AddDefaultCharset UTF-8
+
+# فشرده‌سازی
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml
+</IfModule>
+
+# کش مرورگر
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/html "access plus 1 hours"
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType application/javascript "access plus 1 year"
+  ExpiresByType font/woff2 "access plus 1 year"
+  ExpiresByType image/png "access plus 1 month"
+  ExpiresByType image/svg+xml "access plus 1 month"
+</IfModule>
+
+# صفحه اصلی
+DirectoryIndex index.html
