@@ -1,21 +1,59 @@
-# Secrets and local settings
+# ─── سیستم‌عامل ───
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ─── ویرایشگرها و IDE ───
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.sublime-workspace
+*.sublime-project
+.project
+.settings/
+*.bak
+*.orig
+
+# ─── لاگ و فایل‌های موقت ───
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+tmp/
+temp/
+*.tmp
+
+# ─── وابستگی‌ها (اگر بعداً ابزار اضافه شد) ───
+node_modules/
+bower_components/
+
+# ─── متغیرهای محیطی (هرگز کامیت نشوند) ───
 .env
 .env.*
 !.env.example
-*.pem
-*.key
 
-# Dependencies and build outputs
-node_modules/
+# ─── خروجی بیلد (اگر بعداً بیلد اضافه شد) ───
 .next/
+out/
 dist/
 build/
-.venv/
-__pycache__/
 
-# Local files and sensitive data
-.DS_Store
-*.log
-/backups/
-/private-data/
-/uploads/
+# ─── پلتفرم‌های انتشار ───
+.vercel
+.netlify
+.firebase
+
+# ─── فایل‌های فشرده و پشتیبان ───
+*.zip
+*.rar
+*.7z
+*.tar.gz
