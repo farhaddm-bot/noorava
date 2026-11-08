@@ -1,0 +1,164 @@
+/* ============================================================
+   mobile-opt.css — v1.1.0
+   حالت فشردهٔ موبایل — موسسه خیریه نور احسان فاطمی
+   فعال‌سازی: کلاس mc روی <html> (فقط زیر ۷۶۸ پیکسل)
+   بخش‌ها: پرونده‌های حمایتی، فروشگاه، نظرات خیرین
+   ============================================================ */
+
+/* ---------- فقط موبایل ---------- */
+@media (max-width: 767px) {
+
+  /* ---------- ۱) محدودکردن آیتم‌ها ---------- */
+  /* پرونده‌های حمایتی — پیش‌فرض ۳ مورد */
+  html.mc:not(.mc-a-cases) .xl\:grid-cols-3 > :nth-child(n+4){ display:none; }
+
+  /* نظرات خیرین — پیش‌فرض ۳ مورد */
+  html.mc:not(.mc-a-reviews) .lg\:grid-cols-4.gap-5 > :nth-child(n+4){ display:none; }
+
+  /* فروشگاه — پیش‌فرض ۳ محصول؛ دسته‌های mc-sN تا N نمایش می‌دهند */
+  html.mc:not([class*="mc-n"]) .xl\:grid-cols-4 > :nth-child(n+4){ display:none; }
+  html.mc.mc-n4  .xl\:grid-cols-4 > :nth-child(n+5){ display:none; }
+  html.mc.mc-n5  .xl\:grid-cols-4 > :nth-child(n+6){ display:none; }
+  html.mc.mc-n6  .xl\:grid-cols-4 > :nth-child(n+7){ display:none; }
+  html.mc.mc-n7  .xl\:grid-cols-4 > :nth-child(n+8){ display:none; }
+  html.mc.mc-n8  .xl\:grid-cols-4 > :nth-child(n+9){ display:none; }
+  html.mc.mc-n9  .xl\:grid-cols-4 > :nth-child(n+10){ display:none; }
+  html.mc.mc-n10 .xl\:grid-cols-4 > :nth-child(n+11){ display:none; }
+  html.mc.mc-n11 .xl\:grid-cols-4 > :nth-child(n+12){ display:none; }
+  html.mc.mc-n12 .xl\:grid-cols-4 > :nth-child(n+13){ display:none; }
+  html.mc.mc-n13 .xl\:grid-cols-4 > :nth-child(n+14){ display:none; }
+  html.mc.mc-n14 .xl\:grid-cols-4 > :nth-child(n+15){ display:none; }
+  html.mc.mc-n15 .xl\:grid-cols-4 > :nth-child(n+16){ display:none; }
+  html.mc.mc-n16 .xl\:grid-cols-4 > :nth-child(n+17){ display:none; }
+  html.mc.mc-n17 .xl\:grid-cols-4 > :nth-child(n+18){ display:none; }
+  html.mc.mc-n18 .xl\:grid-cols-4 > :nth-child(n+19){ display:none; }
+  html.mc.mc-n19 .xl\:grid-cols-4 > :nth-child(n+20){ display:none; }
+  html.mc.mc-n20 .xl\:grid-cols-4 > :nth-child(n+21){ display:none; }
+  html.mc.mc-n21 .xl\:grid-cols-4 > :nth-child(n+22){ display:none; }
+  html.mc.mc-n22 .xl\:grid-cols-4 > :nth-child(n+23){ display:none; }
+  html.mc.mc-n23 .xl\:grid-cols-4 > :nth-child(n+24){ display:none; }
+  html.mc.mc-n24 .xl\:grid-cols-4 > :nth-child(n+25){ display:none; }
+  html.mc.mc-n25 .xl\:grid-cols-4 > :nth-child(n+26){ display:none; }
+  html.mc.mc-n26 .xl\:grid-cols-4 > :nth-child(n+27){ display:none; }
+  html.mc.mc-n27 .xl\:grid-cols-4 > :nth-child(n+28){ display:none; }
+  html.mc.mc-n28 .xl\:grid-cols-4 > :nth-child(n+29){ display:none; }
+  html.mc.mc-n29 .xl\:grid-cols-4 > :nth-child(n+30){ display:none; }
+  html.mc.mc-n30 .xl\:grid-cols-4 > :nth-child(n+31){ display:none; }
+  html.mc.mc-n31 .xl\:grid-cols-4 > :nth-child(n+32){ display:none; }
+  html.mc.mc-n32 .xl\:grid-cols-4 > :nth-child(n+33){ display:none; }
+  html.mc.mc-n33 .xl\:grid-cols-4 > :nth-child(n+34){ display:none; }
+  html.mc.mc-n34 .xl\:grid-cols-4 > :nth-child(n+35){ display:none; }
+  html.mc.mc-n35 .xl\:grid-cols-4 > :nth-child(n+36){ display:none; }
+  html.mc.mc-n36 .xl\:grid-cols-4 > :nth-child(n+37){ display:none; }
+  html.mc.mc-n37 .xl\:grid-cols-4 > :nth-child(n+38){ display:none; }
+  html.mc.mc-n38 .xl\:grid-cols-4 > :nth-child(n+39){ display:none; }
+  html.mc.mc-n39 .xl\:grid-cols-4 > :nth-child(n+40){ display:none; }
+  html.mc.mc-n40 .xl\:grid-cols-4 > :nth-child(n+41){ display:none; }
+  html.mc.mc-n41 .xl\:grid-cols-4 > :nth-child(n+42){ display:none; }
+  html.mc.mc-n42 .xl\:grid-cols-4 > :nth-child(n+43){ display:none; }
+  html.mc.mc-n43 .xl\:grid-cols-4 > :nth-child(n+44){ display:none; }
+  html.mc.mc-n44 .xl\:grid-cols-4 > :nth-child(n+45){ display:none; }
+  html.mc.mc-n45 .xl\:grid-cols-4 > :nth-child(n+46){ display:none; }
+  html.mc.mc-n46 .xl\:grid-cols-4 > :nth-child(n+47){ display:none; }
+  html.mc.mc-n47 .xl\:grid-cols-4 > :nth-child(n+48){ display:none; }
+  html.mc.mc-n48 .xl\:grid-cols-4 > :nth-child(n+49){ display:none; }
+  html.mc.mc-n49 .xl\:grid-cols-4 > :nth-child(n+50){ display:none; }
+  html.mc.mc-n50 .xl\:grid-cols-4 > :nth-child(n+51){ display:none; }
+  html.mc.mc-n51 .xl\:grid-cols-4 > :nth-child(n+52){ display:none; }
+  html.mc.mc-n52 .xl\:grid-cols-4 > :nth-child(n+53){ display:none; }
+  html.mc.mc-n53 .xl\:grid-cols-4 > :nth-child(n+54){ display:none; }
+  html.mc.mc-n54 .xl\:grid-cols-4 > :nth-child(n+55){ display:none; }
+
+  /* دکمهٔ اصلی «نمایش ۱۲ محصول بیشتر» — تا وقتی دکمهٔ خودمان مدیریت می‌کند مخفی */
+  html.mc:not(.mc-showload) section:has(.xl\:grid-cols-4) .mt-10.flex.justify-center{ display:none; }
+
+  /* ---------- ۲) افکت محو (گرادیان) روی انتهای بخش جمع‌شده ---------- */
+  html.mc .xl\:grid-cols-3,
+  html.mc .xl\:grid-cols-4,
+  html.mc .lg\:grid-cols-4.gap-5{ position:relative; }
+
+  html.mc:not(.mc-a-cases) .xl\:grid-cols-3::after,
+  html.mc:not(.mc-a-reviews)  .lg\:grid-cols-4.gap-5::after{
+    content:''; position:absolute; left:0; right:0; bottom:0; height:110px;
+    pointer-events:none; z-index:2; border-radius:0 0 1rem 1rem;
+    background:linear-gradient(to bottom, rgba(250,249,246,0) 0%, #faf9f6 85%);
+  }
+  html.mc.mc-partial .xl\:grid-cols-4::after{
+    content:''; position:absolute; left:0; right:0; bottom:0; height:110px;
+    pointer-events:none; z-index:2; border-radius:0 0 1rem 1rem;
+    background:linear-gradient(to bottom, rgba(246,243,236,0) 0%, #f6f3ec 85%);
+  }
+
+  /* ---------- ۳) دکمهٔ «نمایش بیشتر / کمتر» ---------- */
+  .mc-more{ display:none; justify-content:center; margin-top:1.35rem; }
+  html.mc .mc-more{ display:flex; }
+
+  .mc-btn{
+    -webkit-appearance:none; appearance:none; cursor:pointer;
+    display:inline-flex; align-items:center; gap:.55rem;
+    padding:.72rem 1.4rem; border-radius:999px;
+    background:#ffffff; border:1.5px solid #e6e1d5; color:#0f766e;
+    font-family:inherit; font-size:.86rem; font-weight:800; line-height:1;
+    box-shadow:0 2px 12px rgba(15,118,110,.10);
+    transition:background .25s ease, color .25s ease, border-color .25s ease,
+               transform .2s ease, box-shadow .25s ease;
+  }
+  .mc-btn:hover{
+    background:#0f766e; border-color:#0f766e; color:#ffffff;
+    transform:translateY(-1px); box-shadow:0 8px 20px rgba(15,118,110,.24);
+  }
+  .mc-btn:active{ transform:scale(.96); }
+  .mc-btn:focus-visible{ outline:2px solid #0f766e; outline-offset:3px; }
+
+  .mc-ic{ display:inline-flex; transition:transform .3s ease; }
+  .mc-t{ letter-spacing:0; }
+  .mc-b{
+    background:#fef3c7; color:#92400e; font-size:.72rem; font-weight:800;
+    padding:.24rem .62rem; border-radius:999px; line-height:1;
+    transition:background .25s ease, color .25s ease;
+  }
+  .mc-btn:hover .mc-b{ background:rgba(255,255,255,.22); color:#ffffff; }
+
+  /* چرخش آیکن وقتی باز است */
+  html.mc-a-cases .mc-more[data-sec="cases"] .mc-ic,
+  html.mc-a-reviews   .mc-more[data-sec="reviews"] .mc-ic{ transform:rotate(180deg); }
+
+  /* ---------- ۴) انیمیشن ظاهرشدن آیتم‌ها ---------- */
+  html.mc .mc-anim > *{ animation:mcIn .38s ease both; }
+  html.mc .mc-anim > :nth-child(2){ animation-delay:.04s; }
+  html.mc .mc-anim > :nth-child(3){ animation-delay:.08s; }
+  html.mc .mc-anim > :nth-child(4){ animation-delay:.12s; }
+  html.mc .mc-anim > :nth-child(5){ animation-delay:.16s; }
+  html.mc .mc-anim > :nth-child(6){ animation-delay:.20s; }
+  html.mc .mc-anim > :nth-child(7){ animation-delay:.24s; }
+  html.mc .mc-anim > :nth-child(8){ animation-delay:.28s; }
+  html.mc .mc-anim > :nth-child(9){ animation-delay:.32s; }
+}
+
+@keyframes mcIn{
+  from{ opacity:0; transform:translateY(10px) scale(.98); }
+  to{ opacity:1; transform:none; }
+}
+
+/* ---------- دسکتاپ: هیچ‌گاه نمایش نده ---------- */
+@media (min-width: 768px){
+  .mc-more{ display:none !important; }
+}
+
+/* ---------- ۵) بهبودهای عمومی حالت موبایل ---------- */
+@media (max-width: 767px){
+  /* جلوگیری از اسکرول افقی */
+  html, body{ overflow-x:clip; }
+
+  /* تراکم عمومی بخش‌ها: padding عمودی ۶۴px → ۴۰px */
+  section.py-16{ padding-top:2.5rem !important; padding-bottom:2.5rem !important; }
+
+  /* فاصلهٔ کارت‌ها کمی جمع‌تر */
+  .grid.gap-5{ gap:.85rem; }
+
+  /* ارتفاع نمودارهای بخش شفافیت مالی کمی جمع‌تر */
+  section .recharts-wrapper{ max-height:280px; }
+
+  /* اسکرول‌مارژین زیر هدر چسبان */
+  section{ scroll-margin-top:72px; }
+}
