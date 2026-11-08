@@ -91,8 +91,9 @@ Persian/RTL with the app's own assets (collision fixed), lint+tests green.
 - UI: Persian auth forms (public portal styled like the website; office login minimal,
   professional), `/account` profile stub, `/office` dashboard with session controls.
 - Auth method decision finalized with evidence (custom DB sessions vs next-auth v4) —
-  D-005 resolved; `RBAC_MATRIX.md` authored; `API_SPECIFICATION.md` started (auth endpoints);
-  `DATA_MODEL.md` started.
+  D-005 resolved; `RBAC_MATRIX.md` seeded & verified against the registry (initial matrix
+  exists since Stage 0 revised, D-010); `API_SPECIFICATION.md` extended with auth
+  endpoints; `DATA_MODEL.md` M001–M002 sections completed with real schema.
 
 **Exit:** negative tests prove public session cannot reach `/office`; unauthorized API calls
 return 403 with audit entries; both portals demoable.
@@ -214,9 +215,9 @@ ledger.
 |---|---|---|
 | `PROJECT_MASTER_SPEC.md`, `DOMAIN_GLOSSARY.md`, `DECISIONS.md`, `DEVELOPMENT_PROGRESS.md`, `ROADMAP.md`, `TECHNICAL_ASSESSMENT.md` | Stage 0 ✅ | continuously |
 | `ARCHITECTURE.md`, `DEPLOYMENT.md` | Stage 0 (draft) | Stage 1 final, Stage 11 final |
-| `RBAC_MATRIX.md` | Stage 2 | Stages 3–8 (new permissions) |
-| `DATA_MODEL.md` | Stage 2 | Stages 3–6, 8–9 |
-| `API_SPECIFICATION.md` | Stage 2 | every stage with APIs |
+| `WEBSITE_ANALYSIS.md`, `BOUNDED_CONTEXTS.md`, `NAVIGATION_AND_ROUTING.md`, `UI_UX_ARCHITECTURE.md`, `SECURITY_ARCHITECTURE.md` | Stage 0 revised ✅ (2026-11-09, D-010) | refined in their owning stages |
+| `DATA_MODEL.md`, `RBAC_MATRIX.md`, `API_SPECIFICATION.md` | Stage 0 revised ✅ (full initial versions, D-010) | extended in Stages 2–9 |
+| `RISK_REGISTER.md`, `OPEN_DECISIONS.md` | Stage 0 revised ✅ | reviewed at every stage exit |
 
 ## 4. Open Items Requiring Owner Input (non-blocking — flagged early)
 
@@ -234,6 +235,10 @@ ledger.
 
 ## 5. Current Status
 
-- Stage 0 ✅ complete (this assessment + roadmap + doc set).
+- Stage 0 ✅ complete (assessment + roadmap + doc set).
+- Stage 0 revised ✅ complete (2026-11-09): per the owner's formal STAGE 0 prompt, the full
+  design baseline was authored — website analysis, 20 bounded contexts, initial database
+  design with ER diagrams, complete RBAC matrix, API standards, navigation/routing spec,
+  UI/UX architecture, security architecture, risk register, open decisions (D-010).
 - **Next stage: Stage 1 — Platform Foundation & Brand System.** Awaiting the owner's stage
   prompt per PROJECT_MASTER_SPEC §14.

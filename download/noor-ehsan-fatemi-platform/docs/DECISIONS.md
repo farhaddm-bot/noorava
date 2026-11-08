@@ -164,3 +164,30 @@ verification is part of every stage exit checklist (ROADMAP §0).
 
 **Consequences:** `db/custom.db` always reconstructable from migrations + seeds; backups
 remain a safety net, not the source of truth.
+
+---
+
+## D-010 — Stage 0 deliverable set expanded: full design baseline authored at Stage 0
+
+**Date:** 2026-11-09 (Stage 0 revised) · **Status:** Accepted
+
+**Context:** The owner's formal STAGE 0 prompt (2026-11-09) requires, already in Stage 0:
+technical assessment, architecture document, Mermaid domain & ER diagrams, initial database
+design, complete role-permission matrix, navigation/routing specification, API design
+standards, security architecture, sequential roadmap, risk register, and unresolved
+decisions — saved under `/docs`, with implementation still forbidden.
+
+**Decision:** Author the complete baseline now: `WEBSITE_ANALYSIS.md`,
+`BOUNDED_CONTEXTS.md` (20 contexts + context map), `DATA_MODEL.md` (logical model + ER
+diagrams + integrity/classification), `RBAC_MATRIX.md` (initial complete matrix),
+`API_SPECIFICATION.md` (standards + endpoint map), `NAVIGATION_AND_ROUTING.md`,
+`UI_UX_ARCHITECTURE.md`, `SECURITY_ARCHITECTURE.md`, `RISK_REGISTER.md`,
+`OPEN_DECISIONS.md`. This supersedes the earlier plan of deferring
+DATA_MODEL/RBAC_MATRIX/API_SPECIFICATION to Stage 2 — those stages now *verify and extend*
+the existing documents instead of authoring from scratch.
+
+**Consequences:** Stage 1–2 effort shifts partly to verification (schema == model, matrix
+== seeds); any deviation between these documents and landed code must be reconciled in the
+same stage and recorded here. The original Stage 0 report (2026-11-08) remains valid for
+the inspection facts; the 2026-11-09 addendum in TECHNICAL_ASSESSMENT records
+re-verification.

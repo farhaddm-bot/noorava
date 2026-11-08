@@ -263,3 +263,14 @@ functionality greenfield*. The plan: fix the asset-routing landmine, productize 
 for Persian/RTL, then build the platform domain-by-domain behind dual portals — absorbing
 the static website last, once real data can replace the frozen mirror. Proceed to
 `ROADMAP.md`.
+
+## 11. Addendum — 2026-11-09 re-verification (Stage 0 revised)
+
+Re-probed and re-verified per the owner's formal STAGE 0 prompt: live site still v1.2.0
+(build `2026-11-08-r2`, ETag/size match), legacy deployment still 200 OK, `next.config.ts`
+rewrites unchanged (§8.1 landmine confirmed intact), Prisma schema still template-only
+(`User`/`Post`, 0 rows), scaffold deps unchanged. Product-level analysis added in
+`WEBSITE_ANALYSIS.md`; design baseline expanded into `BOUNDED_CONTEXTS.md`, `DATA_MODEL.md`,
+`RBAC_MATRIX.md`, `API_SPECIFICATION.md`, `NAVIGATION_AND_ROUTING.md`,
+`UI_UX_ARCHITECTURE.md`, `SECURITY_ARCHITECTURE.md`, `RISK_REGISTER.md`,
+`OPEN_DECISIONS.md` (rationale: DECISIONS D-010). No application code written.

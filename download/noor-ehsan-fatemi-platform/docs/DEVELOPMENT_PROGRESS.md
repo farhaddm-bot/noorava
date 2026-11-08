@@ -5,6 +5,74 @@
 
 ---
 
+## Stage 0 (revised) — Full Design Baseline ✅ COMPLETE
+
+**Date:** 2026-11-09 · **Per:** owner's formal STAGE 0 prompt (discovery & architecture
+design; implementation still forbidden) · **Decision:** D-010
+
+### What was done
+
+1. **Re-verified the Stage 0 inspection facts** (live site v1.2.0 build r2, legacy
+   deployment alive, rewrites/schema/deps unchanged) — addendum in
+   `TECHNICAL_ASSESSMENT.md` §11; website product analysis added in `WEBSITE_ANALYSIS.md`
+   (grounded in a fresh HTML extraction: navigation, sections, categories, tiers, FAQ,
+   form fields, constants — `scripts/stage0_website_extract.py`).
+2. **Authored the full design baseline** (new documents):
+   - `BOUNDED_CONTEXTS.md` — 20 bounded contexts (responsibilities, entities, dependencies,
+     boundaries) + Mermaid context map + binding dependency rules.
+   - `DATA_MODEL.md` — normalized logical model (~70 entities, catalog per context),
+     soft-deletion classes, financial-integrity rules, P0–P3 sensitive-data classification,
+     index strategy, migration ordering, **8 Mermaid ER diagrams**.
+   - `RBAC_MATRIX.md` — 10 internal + 5 public roles; complete permission registry with
+     per-family matrices; scope semantics; separation-of-duties pairs; admin rules.
+   - `API_SPECIFICATION.md` — conventions, versioning, authN/authZ, envelopes & error
+     codes, validation, pagination/filtering/sorting, idempotency contract, endpoint map
+     with stages, examples.
+   - `NAVIGATION_AND_ROUTING.md` — every public & office route, guards, sidebar IA,
+     breadcrumbs, responsive behavior, URL conventions.
+   - `UI_UX_ARCHITECTURE.md` — design tokens (from the site's brand), admin layout,
+     dashboard architecture, RTL rules, shared component system, forms/tables standards,
+     notifications/search/four-states.
+   - `SECURITY_ARCHITECTURE.md` — threat model, AuthN/AuthZ, injection defense, data
+     protection per class, file security, headers, logging/audit, payments, backups, SDL.
+   - `RISK_REGISTER.md` — 20 risks scored with mitigations & owning stages.
+   - `OPEN_DECISIONS.md` — 15 unresolved owner decisions with recommendations & needed-by
+     stage (none blocking Stage 1).
+3. **Updated existing docs:** ROADMAP (§3 schedule, §5 status, Stage 2 wording),
+   PROJECT_MASTER_SPEC (§13 doc table +10), TECHNICAL_ASSESSMENT (addendum),
+   DECISIONS (D-010), ARCHITECTURE (v0.2 pointers), DOMAIN_GLOSSARY (new terms).
+4. **No application code written** (per the stage instruction).
+
+### Stage exit checklist (SPEC §12)
+
+| Item | Result |
+|---|---|
+| Tests / lint | N/A — documentation only (no code touched) |
+| Migrations | none added; existing template state re-verified |
+| Access control | N/A — none exists yet (Stage 2) |
+| Critical issues | none introduced; R-01 landmine remains scheduled as Stage 1 first task |
+| Documentation | complete for Stage 0 revised (18 living docs) |
+| Live-site regression | probed 2026-11-09 — v1.2.0 healthy at https://noor-ehsan-fatemi.space-z.ai |
+
+### Deliverables
+
+All documents under `docs/` (repository = source of truth), synced to
+`download/noor-ehsan-fatemi-platform/docs/` + refreshed `…-docs-stage0.zip`.
+
+### Incomplete / deferred (explicit)
+
+- Nothing required by the STAGE 0 prompt is missing. Deferred **by design**: physical
+  Prisma schema, permission seeds, OpenAPI generation, real endpoints — they begin in
+  Stage 2 per `ROADMAP.md` (Stage 1 = foundation & brand system, no domain endpoints).
+
+### Next stage
+
+**Stage 1 — Platform Foundation & Brand System** (ROADMAP §2): asset-collision fix
+(D-003), Persian/RTL layout with local Vazirmatn (D-006), brand tokens, Jalali/money/
+config/log libraries, app shells, testing baseline, ARCHITECTURE/DEPLOYMENT finalized.
+
+---
+
 ## Stage 0 — Technical Assessment & Roadmap ✅ COMPLETE
 
 **Date:** 2026-11-08 · **Per:** PROJECT_MASTER_SPEC §14 (inspect, assess, roadmap — no app code)

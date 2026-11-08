@@ -1,7 +1,11 @@
 # ARCHITECTURE — Noor Ehsan Fatemi Charity Management System
 
-> **Status:** Draft v0.1 (Stage 0). Finalized in Stage 1; refined per stage thereafter.
-> Companion: `TECHNICAL_ASSESSMENT.md` (as-is evidence), `DECISIONS.md` (rationale).
+> **Status:** v0.2 (Stage 0 revised, 2026-11-09). Finalized in Stage 1; refined per stage
+> thereafter. Companions: `TECHNICAL_ASSESSMENT.md` (as-is evidence), `WEBSITE_ANALYSIS.md`
+> (product/brand reference), `BOUNDED_CONTEXTS.md` (domain decomposition — the module map
+> in §2.1 mirrors its 20 contexts), `DATA_MODEL.md` (data), `SECURITY_ARCHITECTURE.md`
+> (security), `UI_UX_ARCHITECTURE.md` (presentation), `NAVIGATION_AND_ROUTING.md` (routes),
+> `API_SPECIFICATION.md` (contracts), `DECISIONS.md` (rationale).
 
 ## 1. As-Is (verified Stage 0)
 

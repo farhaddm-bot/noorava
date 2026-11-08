@@ -1,0 +1,726 @@
+# DATA MODEL — Initial Logical Database Design
+
+> **Status:** Stage 0 (revised per owner's STAGE 0 prompt, 2026-11-09). Logical (engine-
+> agnostic) model; the physical Prisma schema is generated per stage starting Stage 2 and
+> documented here as it lands. Context numbering `[n]` refers to `BOUNDED_CONTEXTS.md`.
+> Target DB: SQLite (platform) via Prisma — see DECISIONS D-004.
+
+---
+
+## 1. Conventions (apply to every table)
+
+| Rule | Value |
+|---|---|
+| Primary key | `id String` (cuid/ULID), application-generated |
+| Foreign keys | `<entity>Id String` + DB-level FK constraint |
+| Timestamps | `createdAt DateTime`, `updatedAt DateTime` — UTC, on every table |
+| Optimistic locking | `version Int` on tables with concurrent office edits (products, cases, settings) |
+| Money | `amountToman Int` (integer Toman, never float, never formatted strings) |
+| Enum fields | String + zod-validated enum at the boundary (SQLite has no native enum) |
+| Boolean | `Bool`; soft delete marker `deletedAt DateTime?` (NULL = live) |
+| Actor references | `createdById`, `updatedById` → `User.id` (nullable only for system/guest events) |
+| Code columns | Human codes (`caseNo`, `receiptNo`, `orderNo`, `sku`, tracking codes) are `@unique` |
+| Persian text | stored as-is (UTF-8); Persian digits are display-only, never stored |
+
+**No duplicate entities:** natural-person attributes exist **only** in `Person [2]`;
+`Donor`, `Beneficiary`, `Employee`, `Producer`, representatives all reference `personId`.
+Organizations exist only as `CorporateSponsor`. Stock truth exists only in `[12]`; ledger
+truth only in `[14]`.
+
+## 2. Deletion & Retention Policy (soft vs hard)
+
+| Class | Tables | Policy |
+|---|---|---|
+| **Never delete (append-only)** | `LedgerEntry`, `ReversalEntry`, `InventoryMovement`, `OrderStatusHistory`, `AuditLog`, `BeneficiaryStatusHistory`, `ProductPublishLog`, `DispatchLog`, `PersonMergeLog`, `CaseApproval` | No UPDATE of business columns, no DELETE — enforced in services; corrections only as reversal/compensating rows |
+| **Soft delete only** | `User`, `Person`, `Beneficiary`, `Product`, `ContentPage`, `MediaAsset`, `Employee`, `Donor`, `CorporateSponsor`, `EmpowermentProgram`, `Campaign`, `Warehouse`, `InventoryItem`, `ProductCategory` | `deletedAt` set; unique indexes are partial (`WHERE deletedAt IS NULL`) so codes can be reused |
+| **Status-transition (no delete)** | `SupportCase`, `Donation`, `Order`, `Expense`, `SponsorshipAgreement`, `RecurringDonation`, `HelpRequest` | Terminal states (`cancelled`, `rejected`, `archived`) — rows are never removed |
+| **Hard delete allowed** | `Cart`/`CartItem` (abandoned > 90d), `Session` (expired), `Notification` (read + > retention), `StockReservation` (released/expired) | Scheduled cleanup jobs |
+
+Retention & subject-rights (access/correction/deletion) tracked in `RetentionPolicy`,
+`DataRequest` [19].
+
+## 3. Financial Integrity Requirements (SPEC §10)
+
+1. `LedgerEntry.transactionId` is globally unique; a business event posts one balanced
+   set of entries inside one Prisma interactive transaction.
+2. Corrections = `ReversalEntry` referencing the original entry (`reversedEntryId`
+   unique — one reversal per entry); the original row is never edited.
+3. `PaymentTransaction`, `Donation`, `Order` carry `idempotencyKey` (`@unique`) — replayed
+   requests return the original result (API contract in `API_SPECIFICATION.md` §7).
+4. Approvals separate duties: `Expense.createdById ≠ ExpenseApproval.approverId` and
+   `CaseAssessment.assessorId` may not be the final `CaseApproval.approverId` — enforced
+   in services AND checked by migration-level CHECK constraints where SQLite allows.
+5. `Assistance` disbursement and `Order` checkout decrement/create rows in the same
+   transaction as their ledger/movement rows — partial failure rolls back everything.
+6. Every financial row is exportable to CSV with a stable row hash (`GeneratedReport.rowhash`).
+
+## 4. Sensitive Data Classification
+
+| Class | Meaning | Examples | Handling |
+|---|---|---|---|
+| **P0 public** | Publishable | product info, campaign progress, published FAQ, transparency snapshot | no restriction |
+| **P1 internal** | Any staff account | orders, donations (amounts, donors), inventory, content drafts | office session + permission |
+| **P2 personal** | Identifying personal data | name, phone, email, address, family composition | office permission + field-level gate; never in logs/URLs/analytics |
+| **P3 highly sensitive** | Harmful if exposed | national ID, medical/psychological notes, financial hardship details, beneficiary documents, guardian data | P3 permission set + encryption-at-rest for document storage + access logged per read; masked in lists |
+
+P2/P3 fields concentrate in `[2] Person`, `[3] Beneficiary*`, `[4] CaseAssessment` and
+documents. Rules: never in public API payloads; never in query strings; never in log
+lines (scrubbed by `lib/log`); document storage outside `public/`, streamed through an
+authorized endpoint only (`SECURITY_ARCHITECTURE.md` §6).
+
+## 5. Entity Catalog by Context
+
+Format: **Entity** — key fields (`PK`/`FK`/`UQ` marked) · uniques · hot indexes ·
+deletion class (§2) · sensitivity.
+
+### [1] IAM
+- **User** — id, email `UQ nullable`, phone `UQ nullable`, displayNameFa, status(active/locked/disabled), lastLoginAt · idx(phone) · soft · P2
+- **Credential** — id, userId `FK UQ`, passwordHash, algo, failedAttempts, lockedUntil, lastChangedAt · hard-delete never (rotate rows) · P3
+- **Session** — id, userId `FK`, portal(public/office), tokenHash `UQ`, ip, userAgent, expiresAt, revokedAt, createdIp · idx(userId, portal), idx(expiresAt) · hard (expired purge) · P2
+- **Role** — id, code `UQ`, nameFa, isSystem · none · soft · P1
+- **Permission** — id, code `UQ`, family, descriptionEn · idx(family) · soft · P1
+- **RolePermission** — roleId `FK`, permissionId `FK` · `UQ(roleId, permissionId)` · n/a · P1
+- **UserRole** — userId `FK`, roleId `FK`, scopeType(global/department), scopeId nullable, validFrom, validTo nullable · `UQ(userId, roleId, scopeType, scopeId)` · n/a · P1
+- **StaffMembership** — id, userId `FK UQ`, employeeNo `UQ`, departmentId `FK nullable`, status(active/suspended/ended), joinedAt, endedAt · soft · P2
+
+### [2] People & Relationships
+- **Person** — id, firstName, lastName, nationalId `UQ nullable` (P3), birthDate, phone `UQ nullable`, email, address `P2`, dedupKey `UQ` · idx(lastName+firstName) · soft · P2/P3
+- **Donor** — id, personId `FK UQ`, donorCode `UQ`, notes, firstGiftAt · soft · P2
+- **CorporateSponsor** — id, name `UQ`, economicCode `UQ nullable`, phone, email, website, contactPersonId `FK→Person` · soft · P1
+- **SponsorRepresentative** — id, sponsorId `FK`, personId `FK`, title · `UQ(sponsorId, personId)` · hard · P2
+- **PersonMergeLog** — id, survivorId `FK`, mergedId `FK`, reason, actorId, at · append · P2
+
+### [3] Beneficiary Management
+- **Beneficiary** — id, personId `FK UQ`, beneficiaryCode `UQ`, status(intake/active/suspended/archived), intakeAt, caseWorkerDefaultId `FK nullable` · idx(status) · soft · P3
+- **FamilyMember** — id, beneficiaryId `FK`, firstName, lastName, relation, birthDate, nationalId nullable `P3`, isDependent · idx(beneficiaryId) · soft · P3
+- **BeneficiaryDocument** — id, beneficiaryId `FK`, kind(id_card/medical/financial/photo/other), storagePath, mimeType, sizeBytes, checksum, uploadedById `FK`, archivedAt · idx(beneficiaryId, kind) · soft · P3
+- **BeneficiaryStatusHistory** — id, beneficiaryId `FK`, fromStatus, toStatus, reason, actorId, at · append · P2
+
+### [4] Support Case Management
+- **SupportCase** — id, caseNo `UQ`, beneficiaryId `FK`, categoryCode, status(intake/assessment/awaiting_approval/approved/active/rejected/closed), priority, openedAt, closedAt, createdById · idx(status, priority), idx(beneficiaryId) · status-transition · P3
+- **CaseAssessment** — id, caseId `FK`, assessorId `FK`, assessedAt, needsSummary `P3`, recommendation, score · idx(caseId) · soft · P3
+- **CaseAssignment** — id, caseId `FK`, socialWorkerId `FK`, isPrimary, assignedAt, unassignedAt · `UQ(caseId, socialWorkerId)` · hard · P1
+- **CaseApproval** — id, caseId `FK`, level, approverId `FK`, decision(pending/approved/rejected), decidedAt, note · append · P1
+- **Assistance** — id, caseId `FK`, kind(cash/goods/service), amountToman nullable, inventoryItemId `FK nullable`, status(proposed/approved/disbursed/reversed), approvedById, disbursedAt, ledgerTransactionId `FK nullable` · idx(caseId, status) · status-transition · P2
+- **CaseDocument** — same shape as BeneficiaryDocument + caseId `FK` · soft · P3
+
+### [5] Donation Management
+- **Donation** — id, receiptNo `UQ`, donorId `FK nullable`(anonymous), kind(general/sadaqah/fitriyah/kaffarah/campaign/case_directed/sponsorship), amountToman, channel(online/office/transfer/moneybox), paymentTransactionId `FK nullable`, campaignId `FK nullable`, caseId `FK nullable`, sponsorshipAgreementId `FK nullable`, idempotencyKey `UQ nullable`, status(pending/verified/failed/reversed), receivedAt · idx(donorId, receivedAt), idx(kind, status) · status-transition · P1
+- **RecurringDonation** — id, donorId `FK`, kind, amountToman, frequency(daily/weekly/monthly), startDate, endDate nullable, nextRunAt, status(active/paused/cancelled), gatewayToken · idx(status, nextRunAt) · status-transition · P1
+- **DonationAllocation** — id, donationId `FK`, targetType(case/campaign/general_fund/program), targetId nullable, amountToman, ledgerTransactionId `FK` · idx(donationId) · append · P1
+- **HelpRequest** — id, trackingCode `UQ` (`NEC-YYMMDD-XXXX`), kind(skill/in_kind/sadaqah/fitriyah_kaffarah/moneybox), personId `FK nullable`, contactName, contactPhone `P2`, payloadJson, status(new/in_review/scheduled/fulfilled/rejected/archived), assignedToId `FK nullable`, sourceVersion · idx(kind, status) · status-transition · P2
+- **MoneyBox** — id, helpRequestId `FK UQ`, boxSerial `UQ`, lifecycle(requested/delivered/saving/announced/collected), collectedAmountToman nullable, collectedAt · soft · P1
+- **DonationReceipt** — id, donationId `FK UQ`, serial `UQ`, issuedAt, pdfPath · append · P1
+
+### [6] Campaign Management
+- **Campaign** — id, slug `UQ`, titleFa, descriptionFa, goalToman, startsAt, endsAt nullable, status(draft/active/closed), contentPageId `FK nullable` · idx(status) · soft · P0
+- **CampaignUpdate** — id, campaignId `FK`, bodyFa, isPublic, publishedAt · soft · P0
+
+### [7] Corporate Sponsorship
+- **SponsorshipAgreement** — id, agreementNo `UQ`, sponsorId `FK`, scope, committedToman, startsAt, endsAt nullable, status(draft/active/expired/terminated) · idx(sponsorId) · status-transition · P1
+- **SponsorshipInstallment** — id, agreementId `FK`, dueAt, amountToman, status(planned/paid/overdue/waived), donationId `FK UQ nullable` · idx(agreementId, status) · status-transition · P1
+
+### [8] Empowerment Programs
+- **EmpowermentProgram** — id, code `UQ`, titleFa, kind(training/workshop/employment/microgrant), capacity, startsAt, endsAt, status(draft/active/completed) · soft · P1
+- **ProgramEnrollment** — id, programId `FK`, beneficiaryId `FK`, enrolledAt, status(active/completed/withdrawn/expelled) · `UQ(programId, beneficiaryId)` · status-transition · P3
+- **ProgramAttendance** — id, enrollmentId `FK`, sessionDate, present · `UQ(enrollmentId, sessionDate)` · hard · P2
+- **ProgramOutcome** — id, enrollmentId `FK UQ`, outcome(graduate/employed/producer/dropped), note, at · append · P2
+
+### [9] Product & Catalog
+- **Producer** — id, beneficiaryId `FK UQ`, craftType, revenueSharePercent, joinedAt, status(active/paused) · soft · P2
+- **Product** — id, sku `UQ`, nameFa, descriptionFa, storyFa, categoryId `FK`, producerId `FK`, priceToman, status(draft/review/published/archived), publishedAt, version · idx(status), idx(categoryId) · soft · P0
+- **ProductCategory** — id, slug `UQ`, nameFa, sortOrder · soft · P0
+- **ProductImage** — id, productId `FK`, storagePath, sortOrder, isPrimary · idx(productId) · soft · P0
+- **ProductPublishLog** — id, productId `FK`, fromStatus, toStatus, actorId, at · append · P1
+
+### [10] Production
+- **ProductionBatch** — id, batchNo `UQ`, producerId `FK nullable`, programId `FK nullable`, status(planned/in_progress/completed/cancelled), startedAt, completedAt · status-transition · P1
+- **ProductionBatchLine** — id, batchId `FK`, productId `FK`, qtyPlanned, qtyProduced · hard · P1
+- **MaterialConsumption** — id, batchId `FK`, inventoryItemId `FK`, qty, movementId `FK UQ` · append · P1
+
+### [11] E-commerce
+- **Cart** — id, userId `FK nullable`, guestToken nullable, status(open/converted/abandoned) · `UQ` one open cart per identity · hard · P1
+- **CartItem** — id, cartId `FK`, productId `FK`, qty, unitPriceToman (snapshot) · hard · P1
+- **Order** — id, orderNo `UQ`, userId `FK nullable`, status(pending_payment/paid/processing/shipped/delivered/cancelled/refunded), subtotalToman, discountToman, shippingToman, totalToman, paymentTransactionId `FK`, idempotencyKey `UQ`, placedAt · idx(userId, placedAt), idx(status) · status-transition · P1
+- **OrderItem** — id, orderId `FK`, productId `FK`, productNameFa, qty, unitPriceToman, lineTotalToman · hard · P1
+- **OrderStatusHistory** — id, orderId `FK`, fromStatus, toStatus, actorId nullable, note, at · append · P1
+
+### [12] Inventory
+- **Warehouse** — id, code `UQ`, nameFa, isDefault · soft · P1
+- **InventoryItem** — id, sku `UQ nullable`, nameFa, unit(piece/kg/liter/box), kind(material/finished_goods/donation_goods), reorderLevel, isStocked · soft · P1
+- **InventoryMovement** — id, itemId `FK`, warehouseId `FK`, kind(receipt/issue/adjust/transfer_in/transfer_out/reserve/release), qtyDelta (signed int), refType(production/order/assistance/donation_in/stocktake/manual), refId, reason, idempotencyKey `UQ nullable`, actorId, at · idx(itemId, warehouseId, at), idx(refType, refId) · append · P1
+- **InventoryBalance** — id, itemId `FK`, warehouseId `FK`, qty · `UQ(itemId, warehouseId)` — transactionally maintained cache of Σ qtyDelta · n/a · P1
+- **StockReservation** — id, itemId `FK`, warehouseId `FK`, orderId `FK nullable`, qty, status(held/consumed/released), expiresAt · idx(status, expiresAt) · hard · P1
+
+### [13] Order Fulfillment
+- **Shipment** — id, orderId `FK UQ`, method(post/courier/pickup), trackingNo, status(pending/packed/shipped/delivered/failed), shippedAt, deliveredAt · idx(status) · status-transition · P1
+- **ShipmentItem** — id, shipmentId `FK`, orderItemId `FK`, qty · hard · P1
+- **ReturnRequest** — id, rmaNo `UQ`, orderId `FK`, reason, status(requested/approved/received/refunded/rejected), restock, decidedById, decidedAt · status-transition · P1
+- **ReturnLine** — id, returnId `FK`, orderItemId `FK`, qty · hard · P1
+
+### [14] Finance & Accounting
+- **LedgerAccount** — id, code `UQ`, nameFa, type(asset/liability/income/expense/equity), isCash · soft · P1
+- **LedgerEntry** — id, transactionId `UQ`, accountId `FK`, direction(debit/credit), amountToman, occurredAt, refType, refId, memo, createdById · idx(accountId, occurredAt), idx(refType, refId) · append · P1
+- **ReversalEntry** — id, reversedEntryId `FK UQ`, transactionId `UQ`, reason, createdById, at · append · P1
+- **PaymentTransaction** — id, gateway(mock/psp_tbd), gatewayRef `UQ nullable`, amountToman, status(initiated/redirected/verified/failed/reversed), authority, refNumber, idempotencyKey `UQ`, initiatedByUserId nullable, verifiedAt, sanitizedPayloadJson · idx(status), idx(initiatedByUserId) · status-transition · P1
+- **Expense** — id, expenseNo `UQ`, categoryCode, amountToman, descriptionFa, incurredAt, status(draft/submitted/approved/rejected/paid/reversed), createdById, ledgerTransactionId `UQ nullable` · idx(status) · status-transition · P1
+- **ExpenseApproval** — id, expenseId `FK`, approverId `FK`, decision, decidedAt, note · append · P1
+- **ReconciliationBatch** — id, periodStart, periodEnd, expectedToman, countedToman, diffToman, status(open/closed), reconciledById, note · soft · P1
+
+### [15] Reporting & Transparency
+- **ReportDefinition** — id, code `UQ`, titleFa, kind(kpi/tabular/financial), configJson · soft · P1
+- **GeneratedReport** — id, definitionId `FK`, paramsJson, fileUrl nullable, requestedById, generatedAt, rowHash · append · P1
+- **TransparencySnapshot** — id, periodCode `UQ` (e.g. `1404-Q2`), figuresJson, isVerified, publishedAt, publishedById · append · P0
+
+### [16] Organization & HR
+- **Department** — id, code `UQ`, nameFa, parentId `FK nullable` · soft · P1
+- **Position** — id, titleFa, departmentId `FK` · soft · P1
+- **Employee** — id, personId `FK UQ`, employeeNo `UQ`, positionId `FK`, hiredAt, terminatedAt nullable, status(active/terminated) · soft · P2
+- **EmploymentHistory** — id, employeeId `FK`, fromPositionId `FK nullable`, toPositionId `FK nullable`, fromAt, toAt nullable, note · append · P2
+
+### [17] Notifications & Communication
+- **Notification** — id, userId `FK`, templateId `FK nullable`, channel(in_app/email/sms), titleFa, bodyFa, entityType, entityId, sentAt, readAt · idx(userId, readAt) · hard after retention · P1
+- **NotificationTemplate** — id, code `UQ`, channel, subjectFa, bodyFa, varsJson · soft · P1
+- **ContactMessage** — id, nameFa, phone, email nullable, subject, body, status(new/read/answered/archived), assignedToId nullable, receivedAt · idx(status) · status-transition · P2
+- **DispatchLog** — id, notificationId `FK`, channel, status(queued/sent/failed), providerRef, at · append · P1
+
+### [18] Content Management
+- **ContentPage** — id, slug `UQ`, titleFa, bodyFa, status(draft/review/published), authorId `FK`, publishedAt, seoJson, version · idx(status) · soft · P0
+- **FaqEntry** — id, questionFa, answerFa, sortOrder, status(published/hidden) · soft · P0
+- **Announcement** — id, titleFa, bodyFa, audience(all/donors/office), status(draft/published/archived), publishAt · soft · P0/P1
+- **MediaAsset** — id, storagePath, mimeType, sizeBytes, checksum `UQ`, altFa, uploadedById · soft · P0
+- **DonorReview** — id, personId `FK nullable`, displayNameFa, rating, bodyFa, status(pending/approved/rejected), moderatedById, moderatedAt · status-transition · P0
+
+### [19] Audit & Compliance
+- **AuditLog** — id, actorUserId `FK nullable`, roleSnapshot, action, entityType, entityId, beforeJson, afterJson, requestId, ip, userAgent, at · idx(entityType, entityId), idx(actorUserId, at), idx(at) · append · P2
+- **RetentionPolicy** — id, entityType `UQ`, keepMonths, action(archive/anonymize) · n/a · P1
+- **DataRequest** — id, personId `FK`, kind(access/correction/deletion), status(received/in_progress/done/rejected), handledById, requestedAt, resolvedAt · status-transition · P3
+
+### [20] System Configuration
+- **SystemSetting** — id, key `UQ`, valueJson, valueType, updatedById, version · n/a · P1
+- **FeatureFlag** — id, key `UQ`, enabled, note · n/a · P1
+- **LookupValue** — id, family, code, labelFa, sortOrder · `UQ(family, code)` · n/a · P1
+
+## 6. ER Diagrams (Mermaid)
+
+Attributes shown are the identity/unique/key subset; full field lists are in §5.
+`UK` = unique, timestamps omitted for brevity (every entity has createdAt/updatedAt).
+
+### 6.1 Platform — IAM, Audit, Configuration
+
+```mermaid
+erDiagram
+  USER ||--o| CREDENTIAL : "authenticates with"
+  USER ||--o{ SESSION : "opens"
+  USER }o--o{ ROLE : "via USER_ROLE"
+  ROLE ||--o{ ROLE_PERMISSION : ""
+  PERMISSION ||--o{ ROLE_PERMISSION : ""
+  USER ||--o{ STAFF_MEMBERSHIP : "may hold"
+  DEPARTMENT |o--o{ STAFF_MEMBERSHIP : "scopes"
+  USER ||--o{ AUDIT_LOG : "acts in"
+
+  USER {
+    string id PK
+    string email UK
+    string phone UK
+    string status
+  }
+  CREDENTIAL {
+    string id PK
+    string userId FK
+    string passwordHash
+    datetime lockedUntil
+  }
+  SESSION {
+    string id PK
+    string userId FK
+    string portal
+    string tokenHash UK
+    datetime expiresAt
+    datetime revokedAt
+  }
+  ROLE {
+    string id PK
+    string code UK
+  }
+  PERMISSION {
+    string id PK
+    string code UK
+    string family
+  }
+  USER_ROLE {
+    string userId FK
+    string roleId FK
+    string scopeType
+    string scopeId
+  }
+  STAFF_MEMBERSHIP {
+    string id PK
+    string userId FK
+    string employeeNo UK
+    string status
+  }
+  AUDIT_LOG {
+    string id PK
+    string actorUserId FK
+    string action
+    string entityType
+    string entityId
+    string requestId
+  }
+```
+
+### 6.2 People & Beneficiaries
+
+```mermaid
+erDiagram
+  PERSON ||--o| DONOR : "gives as"
+  PERSON ||--o| BENEFICIARY : "served as"
+  PERSON ||--o| EMPLOYEE : "works as"
+  PERSON }o--o{ CORPORATE_SPONSOR : "represents"
+  BENEFICIARY ||--o{ FAMILY_MEMBER : "has"
+  BENEFICIARY ||--o{ BENEFICIARY_DOCUMENT : "attaches"
+  BENEFICIARY ||--o{ BENEFICIARY_STATUS_HISTORY : "transitions"
+
+  PERSON {
+    string id PK
+    string nationalId UK
+    string phone UK
+    string address
+  }
+  DONOR {
+    string id PK
+    string personId FK
+    string donorCode UK
+  }
+  BENEFICIARY {
+    string id PK
+    string personId FK
+    string beneficiaryCode UK
+    string status
+  }
+  FAMILY_MEMBER {
+    string id PK
+    string beneficiaryId FK
+    string relation
+    string nationalId
+  }
+  BENEFICIARY_DOCUMENT {
+    string id PK
+    string beneficiaryId FK
+    string kind
+    string storagePath
+  }
+  BENEFICIARY_STATUS_HISTORY {
+    string id PK
+    string beneficiaryId FK
+    string fromStatus
+    string toStatus
+  }
+  CORPORATE_SPONSOR {
+    string id PK
+    string name UK
+    string contactPersonId FK
+  }
+```
+
+### 6.3 Support Cases
+
+```mermaid
+erDiagram
+  BENEFICIARY ||--o{ SUPPORT_CASE : "subject of"
+  SUPPORT_CASE ||--o{ CASE_ASSESSMENT : "assessed by"
+  SUPPORT_CASE ||--o{ CASE_ASSIGNMENT : "assigned to"
+  SUPPORT_CASE ||--o{ CASE_APPROVAL : "decided in"
+  SUPPORT_CASE ||--o{ ASSISTANCE : "receives"
+  SUPPORT_CASE ||--o{ CASE_DOCUMENT : "attaches"
+  ASSISTANCE }o--o| LEDGER_ENTRY : "disbursed via"
+  INVENTORY_ITEM }o--o| ASSISTANCE : "goods"
+
+  SUPPORT_CASE {
+    string id PK
+    string caseNo UK
+    string beneficiaryId FK
+    string status
+    string priority
+  }
+  CASE_ASSESSMENT {
+    string id PK
+    string caseId FK
+    string assessorId FK
+    string needsSummary
+  }
+  CASE_ASSIGNMENT {
+    string id PK
+    string caseId FK
+    string socialWorkerId FK
+    bool isPrimary
+  }
+  CASE_APPROVAL {
+    string id PK
+    string caseId FK
+    string approverId FK
+    string decision
+  }
+  ASSISTANCE {
+    string id PK
+    string caseId FK
+    string kind
+    int amountToman
+    string status
+  }
+  CASE_DOCUMENT {
+    string id PK
+    string caseId FK
+    string kind
+    string storagePath
+  }
+```
+
+### 6.4 Donations, Help Requests, Campaigns, Sponsorship
+
+```mermaid
+erDiagram
+  DONOR ||--o{ DONATION : "gives"
+  DONOR ||--o{ RECURRING_DONATION : "pledges"
+  DONATION ||--o{ DONATION_ALLOCATION : "split into"
+  DONATION ||--o| DONATION_RECEIPT : "receipted"
+  DONATION }o--o| PAYMENT_TRANSACTION : "paid by"
+  CAMPAIGN |o--o{ DONATION : "earmarks"
+  CAMPAIGN ||--o{ CAMPAIGN_UPDATE : "posts"
+  PERSON ||--o{ HELP_REQUEST : "submits"
+  HELP_REQUEST ||--o| MONEY_BOX : "may open"
+  SPONSORSHIP_AGREEMENT ||--o{ SPONSORSHIP_INSTALLMENT : "scheduled in"
+  SPONSORSHIP_AGREEMENT |o--o{ DONATION : "realized as"
+
+  DONATION {
+    string id PK
+    string receiptNo UK
+    string donorId FK
+    string kind
+    int amountToman
+    string channel
+    string idempotencyKey UK
+    string status
+  }
+  RECURRING_DONATION {
+    string id PK
+    string donorId FK
+    string frequency
+    int amountToman
+    string status
+  }
+  DONATION_ALLOCATION {
+    string id PK
+    string donationId FK
+    string targetType
+    string targetId
+    int amountToman
+  }
+  HELP_REQUEST {
+    string id PK
+    string trackingCode UK
+    string kind
+    string personId FK
+    string status
+  }
+  MONEY_BOX {
+    string id PK
+    string helpRequestId FK
+    string boxSerial UK
+    string lifecycle
+  }
+  CAMPAIGN {
+    string id PK
+    string slug UK
+    int goalToman
+    string status
+  }
+  SPONSORSHIP_AGREEMENT {
+    string id PK
+    string agreementNo UK
+    string sponsorId FK
+    int committedToman
+    string status
+  }
+  SPONSORSHIP_INSTALLMENT {
+    string id PK
+    string agreementId FK
+    datetime dueAt
+    int amountToman
+    string status
+  }
+  DONATION_RECEIPT {
+    string id PK
+    string donationId FK
+    string serial UK
+  }
+```
+
+### 6.5 Livelihood — Programs, Catalog, Production, Inventory
+
+```mermaid
+erDiagram
+  BENEFICIARY ||--o{ PROGRAM_ENROLLMENT : "enrolled"
+  EMPOWERMENT_PROGRAM ||--o{ PROGRAM_ENROLLMENT : "has"
+  PROGRAM_ENROLLMENT ||--o{ PROGRAM_ATTENDANCE : "attends"
+  PROGRAM_ENROLLMENT ||--o| PROGRAM_OUTCOME : "results in"
+  BENEFICIARY ||--o| PRODUCER : "may produce as"
+  PRODUCER ||--o{ PRODUCT : "creates"
+  PRODUCT_CATEGORY ||--o{ PRODUCT : "classifies"
+  PRODUCT ||--o{ PRODUCT_IMAGE : "shown by"
+  PRODUCER ||--o{ PRODUCTION_BATCH : "works on"
+  PRODUCTION_BATCH ||--o{ PRODUCTION_BATCH_LINE : "yields"
+  PRODUCTION_BATCH ||--o{ MATERIAL_CONSUMPTION : "consumes"
+  INVENTORY_ITEM ||--o{ MATERIAL_CONSUMPTION : "consumed from"
+  INVENTORY_ITEM ||--o{ INVENTORY_MOVEMENT : "moves by"
+  WAREHOUSE ||--o{ INVENTORY_MOVEMENT : "at"
+  WAREHOUSE ||--o{ INVENTORY_BALANCE : "holds"
+  INVENTORY_ITEM ||--o{ INVENTORY_BALANCE : "sums to"
+  INVENTORY_ITEM ||--o{ STOCK_RESERVATION : "reserved"
+
+  PRODUCT {
+    string id PK
+    string sku UK
+    string categoryId FK
+    string producerId FK
+    int priceToman
+    string status
+  }
+  PRODUCER {
+    string id PK
+    string beneficiaryId FK
+    int revenueSharePercent
+  }
+  INVENTORY_MOVEMENT {
+    string id PK
+    string itemId FK
+    string warehouseId FK
+    string kind
+    int qtyDelta
+    string refType
+    string refId
+    string idempotencyKey UK
+  }
+  INVENTORY_BALANCE {
+    string id PK
+    string itemId FK
+    string warehouseId FK
+    int qty
+  }
+  STOCK_RESERVATION {
+    string id PK
+    string itemId FK
+    string orderId FK
+    int qty
+    string status
+  }
+  EMPOWERMENT_PROGRAM {
+    string id PK
+    string code UK
+    string kind
+    int capacity
+  }
+```
+
+### 6.6 Commerce — Cart, Order, Fulfillment
+
+```mermaid
+erDiagram
+  USER ||--o| CART : "one open"
+  CART ||--o{ CART_ITEM : "contains"
+  PRODUCT ||--o{ CART_ITEM : ""
+  USER ||--o{ ORDER : "places"
+  ORDER ||--o{ ORDER_ITEM : "lines"
+  ORDER ||--o{ ORDER_STATUS_HISTORY : "transitions"
+  ORDER ||--o| PAYMENT_TRANSACTION : "paid by"
+  ORDER ||--o| SHIPMENT : "fulfilled by"
+  SHIPMENT ||--o{ SHIPMENT_ITEM : "carries"
+  ORDER_ITEM ||--o{ SHIPMENT_ITEM : ""
+  ORDER ||--o{ RETURN_REQUEST : "may return"
+  RETURN_REQUEST ||--o{ RETURN_LINE : "lines"
+  ORDER_ITEM ||--o{ RETURN_LINE : ""
+
+  CART {
+    string id PK
+    string userId FK
+    string status
+  }
+  ORDER {
+    string id PK
+    string orderNo UK
+    string userId FK
+    string status
+    int totalToman
+    string idempotencyKey UK
+  }
+  ORDER_ITEM {
+    string id PK
+    string orderId FK
+    string productId FK
+    int qty
+    int unitPriceToman
+  }
+  ORDER_STATUS_HISTORY {
+    string id PK
+    string orderId FK
+    string fromStatus
+    string toStatus
+  }
+  SHIPMENT {
+    string id PK
+    string orderId FK
+    string trackingNo
+    string status
+  }
+  RETURN_REQUEST {
+    string id PK
+    string rmaNo UK
+    string orderId FK
+    string status
+  }
+```
+
+### 6.7 Finance & Accounting
+
+```mermaid
+erDiagram
+  LEDGER_ACCOUNT ||--o{ LEDGER_ENTRY : "posts"
+  LEDGER_ENTRY ||--o| REVERSAL_ENTRY : "reversed by"
+  PAYMENT_TRANSACTION |o--o{ DONATION : "funds"
+  PAYMENT_TRANSACTION |o--o{ ORDER : "pays"
+  EXPENSE ||--o{ EXPENSE_APPROVAL : "approved in"
+  EXPENSE }o--o| LEDGER_ENTRY : "posted as"
+  RECONCILIATION_BATCH {
+    string id PK
+    datetime periodStart
+    int diffToman
+    string status
+  }
+
+  LEDGER_ACCOUNT {
+    string id PK
+    string code UK
+    string type
+    bool isCash
+  }
+  LEDGER_ENTRY {
+    string id PK
+    string transactionId UK
+    string accountId FK
+    string direction
+    int amountToman
+    string refType
+    string refId
+  }
+  REVERSAL_ENTRY {
+    string id PK
+    string reversedEntryId FK
+    string transactionId UK
+    string reason
+  }
+  PAYMENT_TRANSACTION {
+    string id PK
+    string gatewayRef UK
+    int amountToman
+    string status
+    string idempotencyKey UK
+  }
+  EXPENSE {
+    string id PK
+    string expenseNo UK
+    int amountToman
+    string status
+    string createdById FK
+  }
+  EXPENSE_APPROVAL {
+    string id PK
+    string expenseId FK
+    string approverId FK
+    string decision
+  }
+```
+
+### 6.8 Organization, Communication, Content, Reporting
+
+```mermaid
+erDiagram
+  DEPARTMENT ||--o{ POSITION : "contains"
+  POSITION ||--o{ EMPLOYEE : "filled by"
+  EMPLOYEE ||--o{ EMPLOYMENT_HISTORY : "tracked in"
+  USER ||--o{ NOTIFICATION : "receives"
+  NOTIFICATION_TEMPLATE ||--o{ NOTIFICATION : "instantiates"
+  NOTIFICATION ||--o{ DISPATCH_LOG : "delivered by"
+  USER ||--o{ CONTENT_PAGE : "authors"
+  USER ||--o{ DONOR_REVIEW : "moderates"
+  REPORT_DEFINITION ||--o{ GENERATED_REPORT : "produces"
+  USER ||--o{ GENERATED_REPORT : "requests"
+  PERSON ||--o{ DATA_REQUEST : "requests rights"
+  PERSON ||--o{ CONTACT_MESSAGE : "may write"
+
+  DEPARTMENT {
+    string id PK
+    string code UK
+    string parentId FK
+  }
+  EMPLOYEE {
+    string id PK
+    string personId FK
+    string employeeNo UK
+    string positionId FK
+  }
+  NOTIFICATION {
+    string id PK
+    string userId FK
+    string channel
+    datetime readAt
+  }
+  CONTACT_MESSAGE {
+    string id PK
+    string phone
+    string status
+  }
+  CONTENT_PAGE {
+    string id PK
+    string slug UK
+    string status
+    int version
+  }
+  DONOR_REVIEW {
+    string id PK
+    string personId FK
+    int rating
+    string status
+  }
+  GENERATED_REPORT {
+    string id PK
+    string definitionId FK
+    string rowHash
+  }
+  TRANSPARENCY_SNAPSHOT {
+    string id PK
+    string periodCode UK
+    bool isVerified
+  }
+```
+
+## 7. Index Strategy (summary)
+
+- **Hot list screens:** composite indexes on `(status, priority)`, `(status, nextRunAt)`,
+  `(userId, placedAt)`, `(itemId, warehouseId, at)`, `(entityType, entityId)` — defined
+  with each stage's migration.
+- **Search:** Persian full-text (name/title fields) via normalized `searchName` columns
+  (Arabic yeh/kaf normalization, ZWNJ handling) — added where UI search ships.
+- **Uniques are partial** on soft-delete tables (`WHERE deletedAt IS NULL`) — codes
+  become reusable after archive.
+- **FKs always indexed** (SQLite does not auto-index FK columns).
+
+## 8. Migration Ordering (physical, Stage 2+)
+
+1. M001 IAM core (User…StaffMembership) + seed roles/permissions per `RBAC_MATRIX.md`.
+2. M002 People + Beneficiaries.
+3. M003 Cases. 4. M004 Finance primitives + Donations. 5. M005 Campaigns + Sponsorship.
+6. M006 Programs. 7. M007 Catalog + Inventory + Production. 8. M008 E-commerce +
+Fulfillment. 9. M009 Org + Communication + Content + Reporting + Config + Audit views.
+Every migration is reversible-checked and applied via `prisma migrate` (D-009); seeds are
+idempotent.

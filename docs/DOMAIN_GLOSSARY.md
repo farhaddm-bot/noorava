@@ -32,6 +32,14 @@
 | Help request (v1.2.0 forms) | روش‌های کمک | `HelpRequest` |
 | Audit log | سجل تغییرات | `AuditLog` |
 | Transparency report | گزارش شفافیت | `TransparencyReport` |
+| Campaign | کمپین | `Campaign` |
+| Sponsorship agreement | قرارداد حمایتی سازمانی | `SponsorshipAgreement` |
+| Organizational expense | هزینه سازمانی | `Expense` |
+| Reconciliation | مغایرت‌گیری | `Reconciliation` |
+| Stocktake | انبارگردانی | `Stocktake` |
+| Announcement | اطلاعیه | `Announcement` |
+| Donor review | دیدگاه خیر | `DonorReview` |
+| Contact message | پیام تماس | `ContactMessage` |
 
 Sensitive-language policy: `همراه نور` everywhere in Persian UI instead of `مددجو`; no
 stigmatizing wording in any user-facing text (see PROJECT_MASTER_SPEC §3).

@@ -219,14 +219,21 @@ Living project documents (update whenever implementation decisions change):
 | Document | Purpose |
 |---|---|
 | `docs/PROJECT_MASTER_SPEC.md` | this file |
-| `docs/ARCHITECTURE.md` | system architecture |
-| `docs/DATA_MODEL.md` | database/ER documentation (authored from Stage 2) |
-| `docs/RBAC_MATRIX.md` | role-permission matrix (authored in Stage 2) |
-| `docs/API_SPECIFICATION.md` | API contract (grows from Stage 2) |
+| `docs/ARCHITECTURE.md` | system architecture (umbrella) |
+| `docs/BOUNDED_CONTEXTS.md` | 20 bounded contexts + context map |
+| `docs/WEBSITE_ANALYSIS.md` | public website product analysis (brand reference) |
+| `docs/DATA_MODEL.md` | logical data model + ER diagrams |
+| `docs/RBAC_MATRIX.md` | role-permission matrix |
+| `docs/API_SPECIFICATION.md` | API standards + endpoint map |
+| `docs/NAVIGATION_AND_ROUTING.md` | routes, guards, sidebar IA |
+| `docs/UI_UX_ARCHITECTURE.md` | admin design system & layout |
+| `docs/SECURITY_ARCHITECTURE.md` | security mechanisms |
 | `docs/DOMAIN_GLOSSARY.md` | terminology |
 | `docs/DEVELOPMENT_PROGRESS.md` | stage reports + current state |
 | `docs/DECISIONS.md` | ADR log |
 | `docs/DEPLOYMENT.md` | deployment topology and runbooks |
+| `docs/RISK_REGISTER.md` | risks & mitigations |
+| `docs/OPEN_DECISIONS.md` | unresolved owner decisions |
 
 These documents must be sufficient to restore the full project context in a new conversation
 or with a new model.

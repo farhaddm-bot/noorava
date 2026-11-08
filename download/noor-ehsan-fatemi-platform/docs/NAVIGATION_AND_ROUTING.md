@@ -1,0 +1,123 @@
+# NAVIGATION & ROUTING SPECIFICATION
+
+> **Status:** Stage 0 (revised per owner's STAGE 0 prompt, 2026-11-09). Defines every
+> route of both portals, guards, sidebar structure, breadcrumbs, and URL conventions.
+> App Router route groups per `ARCHITECTURE.md` §2.1. UI labels are Persian (product
+> language); routes are English (engineering language) — per `DOMAIN_GLOSSARY.md` §2.
+
+## 1. URL Conventions
+
+- Root-bound absolute paths (`/...`) — no sub-path deployment (DEPLOYMENT §3).
+- Resource pages use opaque IDs where authorization matters: `/office/cases/case_01H…`;
+  human codes appear only as **secondary display** (e.g. `/office/orders?orderNo=…`
+  searches) and in slugs of public content: `/campaigns/ramadan-1405`.
+- List routes take query params only (`?page=&sort=&filter[status]=&q=`) — no state in
+  path segments beyond the resource ID.
+- Trailing slashes normalized away; unknown office routes → `/office/404`; unknown public
+  routes → `/404`.
+
+## 2. Public Routes
+
+| Route | Page | Auth | Notes |
+|---|---|---|---|
+| `/` | Public website (home) | — | mirror v1.2.0 until Stage 7 absorption (D-002) |
+| `/login` | Public login | guest | never renders office access; staff are redirected to `/office/login` with notice |
+| `/register` | Public registration | guest | donor/customer/beneficiary account kinds |
+| `/account` | Portal dashboard (my summary) | public session | |
+| `/account/donations` | My donations + receipts | public session | own scope |
+| `/account/recurring` | My monthly sponsorship | public session | pause/cancel per RBAC §4 |
+| `/account/orders` · `/account/orders/{id}` | My orders & tracking | public session | |
+| `/account/help-requests` | My روش‌های کمک requests | public session | tracking timeline |
+| `/account/beneficiary` | My case status (همراه نور) | public session | read-only, masked |
+| `/account/sponsorship` | My organization's sponsorships | public session | SPONSOR_REP only |
+| `/account/profile` · `/account/security` | Profile / password & sessions | public session | |
+| `/campaigns` · `/campaigns/{slug}` | Campaign list / page | — | Stage 9+ |
+| `/shop` · `/shop/{slug}` | Storefront (post-absorption) | — | Stage 7 |
+| `/403` · `/404` · `/maintenance` | Error & maintenance | — | |
+
+Public routes render in the public shell (site header/footer, brand identity).
+
+## 3. Office Routes (internal portal)
+
+All under `/office/**` with the office shell (sidebar + topbar). Every page re-verifies
+permission server-side; sidebar entries hide without permission but hiding ≠ protection.
+
+| Route | Persian label | Permission (view gate) | Stage |
+|---|---|---|---|
+| `/office/login` | ورود پنل سازمانی | guest only | 2 |
+| `/office` | پیشخوان | any office session | 2 |
+| `/office/beneficiaries` · `/new` · `/{id}` · `/{id}/edit` · `/{id}/documents` | همراهان نور | `beneficiary.view` | 3 |
+| `/office/cases` · `/new` · `/{id}` · `/{id}/assessment` · `/{id}/approvals` · `/{id}/assistance` | پرونده‌های حمایتی | `case.view` | 3 |
+| `/office/donors` · `/{id}` | خیرین | `donation.view` | 4 |
+| `/office/donations` · `/new` · `/{id}` | کمک‌های مالی | `donation.view` | 4 |
+| `/office/donations/reconcile` | مغایرت‌گیری | `donation.reconcile` | 4 |
+| `/office/help-requests` · `/{id}` | درخواست‌های کمک (روش‌های کمک) | `helprequest.view` | 7 |
+| `/office/campaigns` · `/new` · `/{id}` | کمپین‌ها | `campaign.view` | 4/9 |
+| `/office/sponsorships` · `/{id}` | حامیان سازمانی | `sponsorship.view` | 4 |
+| `/office/programs` · `/{id}` · `/{id}/enrollments` | برنامه‌های توانمندسازی | `program.view` | 5 |
+| `/office/producers` · `/{id}` | تولیدکنندگان | `producer.view` | 5 |
+| `/office/catalog` · `/products/{id}` · `/categories` | محصولات | `product.view` | 5 |
+| `/office/inventory` · `/items/{id}` · `/movements` · `/stocktakes` | انبار | `inventory.view` | 5 |
+| `/office/production` · `/{id}` | تولید | `production.view` | 5 |
+| `/office/orders` · `/{id}` | سفارش‌ها | `order.view` | 6 |
+| `/office/fulfillment` · `/shipments` · `/returns` | ارسال و مرجوعی | `shipment.view` | 6 |
+| `/office/finance` · `/ledger` · `/expenses` · `/expenses/new` · `/reconciliation` · `/payments` | مالی | `ledger.view` / `finance.report.view` | 4/6 |
+| `/office/reports` · `/transparency` | گزارش‌ها | `report.view` | 10 |
+| `/office/org` · `/departments` · `/employees/{id}` | سازمان و کارکنان | `org.view` | 8 |
+| `/office/communication` · `/contact-messages` · `/announcements` | ارتباطات | `contactmessage.view` | 9 |
+| `/office/content` · `/pages/{id}` · `/faq` · `/media` · `/reviews` | محتوا | `content.view` | 7/9 |
+| `/office/audit` | سجل حسابرسی | `audit.view` | 2+ |
+| `/office/settings` · `/users` · `/roles` · `/configuration` | تنظیمات سازمانی | `user.manage` / `role.manage` / `system.settings.manage` | 2+ |
+| `/office/403` · `/office/404` | خطا | — | 2 |
+
+## 4. Guards (middleware + per-page server checks)
+
+| Guard | Behavior |
+|---|---|
+| `officeGuard` | `/office/**` (except `/office/login`): no valid office session → redirect `/office/login?next=…`; public-session-only → `/office/403` with `PORTAL_MISMATCH` explanation |
+| `publicGuard` | `/account/**`: no public session → `/login?next=…`; office-session-only → `/403` |
+| `permissionGuard(page)` | page declares `requiredPermission`; missing → render `/office/403` with the Persian permission name + audit-logged deny |
+| `guestOnlyGuard` | `/login`, `/register`, `/office/login`: authenticated users redirect to their portal home |
+| `maintenanceGuard` | feature-flag `maintenance_mode` → `/maintenance` for non-office sessions |
+
+Middleware is a fast pre-filter only — **every** page and API still performs its own
+server-side check (SPEC §4; no trust in middleware alone).
+
+## 5. Office Sidebar Structure (order = information architecture)
+
+Groups open by default on the user's home department; icons lucide; badge counts for
+work-queues (new help requests, pending approvals, low stock).
+
+1. **پیشخوان** — `/office` (dashboard widgets per role)
+2. **حمایت** — همراهان نور · پرونده‌های حمایتی · درخواست‌های کمک
+3. **جذب کمک** — خیرین · کمک‌های مالی · کمپین‌ها · حامیان سازمانی
+4. **توانمندسازی و تولید** — برنامه‌ها · تولیدکنندگان · محصولات · تولید
+5. **انبار و فروش** — انبار · سفارش‌ها · ارسال و مرجوعی
+6. **مالی** — دفتر مالی · هزینه‌ها · مغایرت‌گیری · پرداخت‌ها · گزارش شفافیت
+7. **سازمان** — سازمان و کارکنان · ارتباطات · محتوا
+8. **نظارت** — گزارش‌ها · سجل حسابرسی
+9. **تنظیمات** — کاربران · نقش‌ها · پیکربندی (SADMIN)
+
+## 6. Breadcrumbs & Page Headers
+
+Pattern: `پنل سازمانی / {گروه} / {لیست} / {جزئیات}` — breadcrumb mirrors the sidebar
+tree exactly (never mirrors query params). Detail pages show the business code chip
+(`پرونده CASE-1405-0042`) next to the opaque-ID URL. Every list page header carries: title,
+count badge, primary action (permission-gated), export button (permission-gated), and
+saved-filter chips.
+
+## 7. Responsive & Mobile Behavior
+
+- ≥1280px: fixed sidebar (264px) + fluid content; 1024–1279px: collapsible sidebar;
+  <1024px: off-canvas drawer (vaul) + top bar with global search and notifications.
+- Data tables degrade to stacked cards < 768px, keeping the primary column and a «جزئیات»
+  action (identical permission model on all breakpoints).
+- RTL: `dir="rtl"` root; all spacing/positioning via logical properties; icons that imply
+  direction mirror automatically (lucide + RTL class map).
+
+## 8. State in URLs (shareable views)
+
+List state (page, sort, filters, search `q`) lives in the URL via `nuqs`-style params →
+shareable/permalinkable views; form drafts (long case assessments) autosave server-side
+per user, not in URLs. Pagination resets on filter change; deep links re-run the exact
+scoped query.
