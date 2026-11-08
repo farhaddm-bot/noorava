@@ -19,20 +19,152 @@ datasource db {
 // [2] People & Relationships — single source of natural-person attributes
 // ---------------------------------------------------------------------------
 model Person {
-  id         String    @id @default(cuid())
-  firstName  String
-  lastName   String
-  nationalId String?   @unique // P3 — never in URLs, logs, or public payloads
-  phone      String?   @unique
-  email      String?
-  address    String? // P2
-  dedupKey   String    @unique
-  deletedAt  DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  users      User[]
+  id                 String    @id @default(cuid())
+  firstName          String
+  lastName           String
+  nationalId         String?   @unique // P3 — never in URLs, logs, or public payloads
+  phone              String?   @unique
+  email              String?
+  address            String? // P2
+  birthDate          DateTime?
+  preferredChannel   String? // lookup: preferred_channel
+  verificationStatus String    @default("unverified") // unverified | pending | verified | failed
+  status             String    @default("active") // active | inactive | archived
+  registrationSource String? // lookup: registration_source
+  dedupKey           String    @unique
+  deletedAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  users              User[]
+
+  // Registry relationships (donor/customer/beneficiary/employee/volunteer/…)
+  relations        PersonRelation[]
+  tags             PersonTag[]
+  consents         ConsentRecord[]
+  interactions     InteractionLog[]
+  outgoingRels     PersonRelationship[] @relation("RelFromPerson")
+  incomingRels     PersonRelationship[] @relation("RelToPerson")
+  householdsAsHead Household[]          @relation("HouseholdHead")
+  householdMembers HouseholdMember[]
+  beneficiary      Beneficiary?
+  mergeSurvivor    PersonMergeLog[]     @relation("MergeSurvivor")
+  mergeLoser       PersonMergeLog[]     @relation("MergeLoser")
+  updateRequests   PersonUpdateRequest[]
+  documents        PersonDocument[]
 
   @@index([lastName, firstName])
+  @@index([status])
+}
+
+// A person's authorized relationship types with the foundation
+model PersonRelation {
+  id        String    @id @default(cuid())
+  personId  String
+  kind      String // lookup: person_relation_kind (donor/customer/beneficiary/employee/volunteer/corporate_representative/other)
+  note      String?
+  createdAt DateTime  @default(now())
+  person    Person    @relation(fields: [personId], references: [id])
+
+  @@unique([personId, kind])
+}
+
+model PersonTag {
+  id          String   @id @default(cuid())
+  personId    String
+  tag         String
+  createdById String?
+  createdAt   DateTime @default(now())
+  person      Person   @relation(fields: [personId], references: [id])
+
+  @@unique([personId, tag])
+  @@index([tag])
+}
+
+// Consent & privacy records (SPEC §9 / Stage 2 §2)
+model ConsentRecord {
+  id           String    @id @default(cuid())
+  personId     String
+  kind         String // lookup: consent_kind
+  granted      Boolean
+  grantedAt    DateTime  @default(now())
+  revokedAt    DateTime?
+  note         String?
+  recordedById String?
+  createdAt    DateTime  @default(now())
+  person       Person    @relation(fields: [personId], references: [id])
+
+  @@index([personId])
+}
+
+// Directed relationships between persons (parent/child/spouse/guardian/dependent/…)
+model PersonRelationship {
+  id              String    @id @default(cuid())
+  fromPersonId    String
+  toPersonId      String
+  kind            String // lookup: household_relation (parent/child/spouse/guardian/dependent/other)
+  note            String?
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime? // history: ended relations are kept
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  fromPerson      Person    @relation("RelFromPerson", fields: [fromPersonId], references: [id])
+  toPerson        Person    @relation("RelToPerson", fields: [toPersonId], references: [id])
+
+  @@unique([fromPersonId, toPersonId, kind])
+  @@index([fromPersonId])
+  @@index([toPersonId])
+}
+
+// Interaction / contact / visit history (office use; optional case link)
+model InteractionLog {
+  id         String   @id @default(cuid())
+  personId   String
+  caseId     String?
+  kind       String // note | call | sms | email | visit | meeting
+  summary    String
+  isInternal Boolean  @default(true)
+  occurredAt DateTime @default(now())
+  actorId    String? // User.id (logical reference, application-enforced)
+  createdAt  DateTime @default(now())
+  person     Person    @relation(fields: [personId], references: [id])
+  theCase    SupportCase? @relation(fields: [caseId], references: [id])
+
+  @@index([personId, occurredAt])
+  @@index([caseId])
+}
+
+// Authorized duplicate merges — append-only trail
+model PersonMergeLog {
+  id         String   @id @default(cuid())
+  survivorId String
+  mergedId   String
+  reason     String
+  movedCounts String? // JSON summary of what moved
+  actorId    String?
+  at         DateTime @default(now())
+  survivor   Person   @relation("MergeSurvivor", fields: [survivorId], references: [id])
+  merged     Person   @relation("MergeLoser", fields: [mergedId], references: [id])
+
+  @@index([survivorId])
+  @@index([mergedId])
+}
+
+// Public-portal profile update requests, reviewed by the office
+model PersonUpdateRequest {
+  id               String    @id @default(cuid())
+  personId         String
+  requestedByUserId String?
+  payloadJson      String // requested field changes
+  status           String    @default("pending") // pending | approved | rejected
+  note             String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  person           Person    @relation(fields: [personId], references: [id])
+
+  @@index([status])
+  @@index([personId])
 }
 
 // ---------------------------------------------------------------------------
@@ -310,4 +442,320 @@ model Notification {
 
   @@index([userId, readAt])
   @@index([userId, sentAt])
+}
+
+// ---------------------------------------------------------------------------
+// [3] Beneficiary Management (همراهان نور) — Stage 2
+// ---------------------------------------------------------------------------
+model Household {
+  id           String    @id @default(cuid())
+  nameFa       String?
+  address      String?
+  headPersonId String?
+  notes        String?
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  head         Person?   @relation("HouseholdHead", fields: [headPersonId], references: [id])
+  members      HouseholdMember[]
+  beneficiaries Beneficiary[]
+
+  @@index([headPersonId])
+}
+
+// Members reference Person — no duplicate person attributes (DATA_MODEL §1).
+// Historical membership: endedAt kept; active membership uniqueness enforced in service.
+model HouseholdMember {
+  id          String    @id @default(cuid())
+  householdId String
+  personId    String
+  relation    String // lookup: household_relation (head/spouse/child/parent/guardian/dependent/other)
+  isHead      Boolean   @default(false)
+  joinedAt    DateTime  @default(now())
+  endedAt     DateTime?
+  note        String?
+  createdAt   DateTime  @default(now())
+  household   Household @relation(fields: [householdId], references: [id])
+  person      Person    @relation(fields: [personId], references: [id])
+
+  @@index([householdId])
+  @@index([personId])
+}
+
+model Beneficiary {
+  id                      String    @id @default(cuid())
+  personId                String    @unique
+  beneficiaryCode         String    @unique // BEN-00001
+  status                  String    @default("registered")
+  // registered | pending_verification | under_assessment | approved | active | suspended | closed | rejected
+  intakeAt                DateTime  @default(now())
+  caseWorkerDefaultId     String? // User.id (logical ref)
+  householdId             String?
+  // Socio-economic profile (P3 fields gated by beneficiary.sensitive.view)
+  employmentStatus        String? // lookup: employment_status
+  employerName            String?
+  monthlyIncomeToman      Int?
+  monthlyExpenseToman     Int?
+  housingStatus           String? // lookup: housing_status
+  housingNotes            String?
+  educationLevel          String? // lookup: education_level
+  educationNotes          String?
+  healthStatus            String? // P3
+  healthNotes             String? // P3
+  socialCircumstances     String? // P3
+  economicCircumstances   String? // P3
+  skills                  String?
+  existingSupportSources  String?
+  needsSummary            String? // P3
+  deletedAt               DateTime?
+  version                 Int       @default(1)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  person                  Person    @relation(fields: [personId], references: [id])
+  household               Household? @relation(fields: [householdId], references: [id])
+  cases                   SupportCase[]
+  statusHistory           BeneficiaryStatusHistory[]
+  documents               BeneficiaryDocument[]
+
+  @@index([status])
+  @@index([householdId])
+}
+
+// Append-only status transitions
+model BeneficiaryStatusHistory {
+  id            String   @id @default(cuid())
+  beneficiaryId String
+  fromStatus    String
+  toStatus      String
+  reason        String?
+  actorId       String?
+  at            DateTime @default(now())
+  beneficiary   Beneficiary @relation(fields: [beneficiaryId], references: [id])
+
+  @@index([beneficiaryId, at])
+}
+
+model BeneficiaryDocument {
+  id            String    @id @default(cuid())
+  beneficiaryId String
+  kind          String // identity | medical | financial | assessment | contract | receipt | other
+  storagePath   String // private storage key — NEVER a public URL
+  mimeType      String
+  sizeBytes     Int
+  checksum      String
+  uploadedById  String?
+  archivedAt    DateTime?
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  beneficiary   Beneficiary @relation(fields: [beneficiaryId], references: [id])
+
+  @@index([beneficiaryId, kind])
+}
+
+// ---------------------------------------------------------------------------
+// [4] Support Case Management — Stage 2
+// ---------------------------------------------------------------------------
+model SupportCase {
+  id                      String    @id @default(cuid())
+  caseNo                  String    @unique // CASE-1405-0001
+  beneficiaryId           String
+  categoryCode            String // lookup: case_category
+  title                   String
+  description             String
+  priority                String    @default("medium") // low | medium | high | urgent
+  status                  String    @default("registered")
+  // registered | initial_review | social_assessment | document_verification |
+  // financial_evaluation | awaiting_approval | approved | funding | in_delivery |
+  // follow_up | suspended | returned | closed | rejected
+  requestedAmountToman    Int?
+  estimatedCostToman      Int?
+  approvedAmountToman     Int?
+  collectedAmountToman    Int       @default(0) // filled by donations (Stage 4)
+  paidAmountToman         Int       @default(0) // Σ disbursed Assistance
+  assignedSocialWorkerId  String? // primary worker (logical ref)
+  relatedCampaignId       String? // set when a campaign funds the case (Stage 4)
+  closureReason           String?
+  openedAt                DateTime  @default(now())
+  closedAt                DateTime?
+  createdById             String?
+  version                 Int       @default(1)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  beneficiary             Beneficiary @relation(fields: [beneficiaryId], references: [id])
+  statusHistory           CaseStatusHistory[]
+  assignments             CaseAssignment[]
+  assessments             CaseAssessment[]
+  approvals               CaseApproval[]
+  tasks                   CaseTask[]
+  documents               CaseDocument[]
+  assistance              Assistance[]
+  interactions            InteractionLog[]
+
+  @@index([status, priority])
+  @@index([beneficiaryId])
+  @@index([assignedSocialWorkerId])
+  @@index([categoryCode])
+}
+
+// Append-only workflow transitions
+model CaseStatusHistory {
+  id         String   @id @default(cuid())
+  caseId     String
+  fromStatus String
+  toStatus   String
+  reason     String?
+  actorId    String?
+  at         DateTime @default(now())
+  theCase    SupportCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId, at])
+}
+
+model CaseAssignment {
+  id             String    @id @default(cuid())
+  caseId         String
+  socialWorkerId String // User.id (logical ref)
+  isPrimary      Boolean   @default(false)
+  assignedAt     DateTime  @default(now())
+  unassignedAt   DateTime?
+  assignedById   String?
+  theCase        SupportCase @relation(fields: [caseId], references: [id])
+
+  @@unique([caseId, socialWorkerId])
+  @@index([socialWorkerId])
+}
+
+// Social / document / financial assessments (P3 content)
+model CaseAssessment {
+  id             String   @id @default(cuid())
+  caseId         String
+  kind           String // social | document | financial
+  assessorId     String
+  assessedAt     DateTime @default(now())
+  needsSummary   String? // P3
+  recommendation String?
+  result         String? // pass | fail | unclear (document verification)
+  createdAt      DateTime @default(now())
+  theCase        SupportCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId, kind])
+}
+
+// Append-only approval decisions (SoD: approver != case creator)
+model CaseApproval {
+  id         String   @id @default(cuid())
+  caseId     String
+  level      String   @default("L1") // L1 (dept) | L2 (CEO, high-value)
+  approverId String
+  decision   String // approved | rejected
+  note       String?
+  decidedAt  DateTime @default(now())
+  theCase    SupportCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId])
+}
+
+model CaseTask {
+  id           String    @id @default(cuid())
+  caseId       String
+  title        String
+  kind         String    @default("follow_up") // follow_up | visit | document | other
+  dueAt        DateTime
+  assignedToId String? // User.id (logical ref)
+  status       String    @default("open") // open | done | cancelled
+  doneAt       DateTime?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  theCase      SupportCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId, status, dueAt])
+  @@index([assignedToId, status, dueAt])
+}
+
+model CaseDocument {
+  id           String    @id @default(cuid())
+  caseId       String
+  kind         String // identity | medical | financial | assessment | contract | receipt | other
+  storagePath  String
+  mimeType     String
+  sizeBytes    Int
+  checksum     String
+  uploadedById String?
+  archivedAt   DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  theCase      SupportCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId, kind])
+}
+
+// Cash/goods/service assistance against a case (ledger posting arrives Stage 4)
+model Assistance {
+  id                 String    @id @default(cuid())
+  caseId             String
+  kind               String // cash | goods | service
+  description        String?
+  amountToman        Int?
+  inventoryItemId    String? // goods assistance (Stage 5)
+  status             String    @default("proposed") // proposed | approved | disbursed | reversed
+  proposedById       String?
+  approvedById       String?
+  approvedAt         DateTime?
+  disbursedAt        DateTime?
+  ledgerTransactionId String? // Stage 4
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  theCase            SupportCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId, status])
+}
+
+// ---------------------------------------------------------------------------
+// [20] System Configuration — Stage 2 (configurable rules & categories)
+// ---------------------------------------------------------------------------
+model SystemSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  valueJson   String
+  valueType   String   @default("json") // json | string | number | boolean
+  description String?
+  updatedById String?
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model LookupValue {
+  id        String   @id @default(cuid())
+  family    String
+  code      String
+  labelFa   String
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([family, code])
+  @@index([family])
+}
+
+// Registry-level person documents (profile attachments — Stage 2 §2)
+model PersonDocument {
+  id           String    @id @default(cuid())
+  personId     String
+  kind         String // identity | medical | financial | assessment | contract | receipt | other
+  storagePath  String // private storage key — never a public URL
+  mimeType     String
+  sizeBytes    Int
+  checksum     String
+  uploadedById String?
+  archivedAt   DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  person       Person    @relation(fields: [personId], references: [id])
+
+  @@index([personId, kind])
 }

@@ -759,3 +759,35 @@ demo donor for role-aware verification (documented, removable).
 **Deviations from the logical catalog (recorded):** `User.mfaSecret` stored on `User` (not
 `Credential`) because MFA is an account property, not a password property; `UserRole.scopeId`
 uses `""` instead of NULL to keep the 4-column unique constraint effective in SQLite.
+
+## 10. Physical Schema — M002/M003 (Stage 2, implemented)
+
+> Migrations `m002_people_households` + `m003_person_documents`. STAGE 2 scope:
+> unified people registry, households, beneficiaries (همراهان نور), support cases.
+
+**New/extended models (21):**
+
+| Model | Notes |
+|---|---|
+| `Person` (+columns) | birthDate, preferredChannel, verificationStatus(unverified/pending/verified/failed), status(active/inactive/archived), registrationSource |
+| `PersonRelation` | registry roles (donor/customer/beneficiary/employee/volunteer/corporate_representative/other) · UQ(personId, kind) |
+| `PersonTag` | UQ(personId, tag) |
+| `ConsentRecord` | kind (lookup consent_kind), granted, grantedAt, revokedAt — new row supersedes same kind |
+| `PersonRelationship` | directed person↔person ties (household_relation lookups) · UQ(from,to,kind) · endedAt keeps history |
+| `InteractionLog` | personId + optional caseId; kinds: note/call/sms/email/visit/meeting |
+| `PersonMergeLog` | append-only merge trail (survivor, merged, reason, movedCounts JSON) |
+| `PersonUpdateRequest` | portal profile-change requests; pending→approved/rejected by office |
+| `PersonDocument` | registry attachments (private storage keys) |
+| `Household` / `HouseholdMember` | member rows reference **Person** (correction vs §5's `FamilyMember`: DATA_MODEL §1 "no duplicate person attributes" wins) · active membership unique per person, endedAt preserves history |
+| `Beneficiary` | personId UQ, beneficiaryCode `BEN-#####`, 8-status lifecycle, socio-economic profile (P3: healthStatus/healthNotes/socialCircumstances/economicCircumstances/needsSummary), version (optimistic lock) |
+| `BeneficiaryStatusHistory` | append-only transitions |
+| `BeneficiaryDocument` | private storage, kind-gated (identity/medical/…) |
+| `SupportCase` | caseNo `CASE-1405-####` (Jalali year), category (LookupValue case_category — configurable), 14-state workflow, amounts (requested/estimated/approved/collected/paid/remaining-computed), primary worker, closure reason, version |
+| `CaseStatusHistory` / `CaseAssignment` / `CaseAssessment` / `CaseApproval` / `CaseTask` / `CaseDocument` / `Assistance` | per §5; assessments carry P3 needsSummary; approvals record L1/L2 |
+| `SystemSetting` / `LookupValue` | [20] configurable duplicate rules, approval threshold; lookup families: case_category, household_relation, person_relation_kind, preferred_channel, registration_source, housing_status, education_level, employment_status, consent_kind |
+
+**Deviations recorded:** (1) `FamilyMember` table replaced by `HouseholdMember → Person`
+(anti-duplication rule §1); (2) actor columns on Stage 2 tables (assessorId, approverId,
+uploadedById, …) are **logical** User references without DB FKs — keeps the User model
+free of ~15 back-relations; integrity is application-enforced and audited; (3) case
+`relatedCampaignId` is a plain string until Campaign ships (Stage 4).

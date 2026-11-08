@@ -136,6 +136,16 @@ const PERMISSIONS: Array<[string, string, string]> = [
   // Compliance
   ["retention.manage", "compliance", "Manage retention policies"],
   ["datarequest.manage", "compliance", "Handle data-subject requests"],
+  // People registry (Stage 2)
+  ["person.view", "person", "View people registry profiles (P3 fields gated)"],
+  ["person.create", "person", "Register people in the central registry"],
+  ["person.update", "person", "Edit people profiles"],
+  ["person.merge", "person", "Merge duplicate person records (audited)"],
+  ["household.manage", "person", "Manage households and memberships"],
+  ["beneficiary.sensitive.view", "beneficiary", "Unmask P3 beneficiary fields (health/family/social) — every access logged"],
+  // Support cases (Stage 2 additions)
+  ["case.update", "case", "Edit case fields and drive workflow transitions"],
+  ["case.assess", "case", "Record social/document/financial assessments"],
   // Public portal capabilities (public family)
   ["account.own.view", "public", "Use own account area"],
   ["donation.own.view", "public", "View own donations and receipts"],
@@ -159,6 +169,7 @@ const INTERNAL_ROLES: Array<{
     code: "SUPER_ADMIN", nameFa: "مدیر ارشد سیستم",
     descriptionFa: "مالک پلتفرم؛ مدیریت کاربران، نقش‌ها و تنظیمات — نه اپراتور کسب‌وکار",
     permissions: ALL([
+      "person.view", "person.create", "person.update", "person.merge", "household.manage", "case.update", "case.assess", "beneficiary.sensitive.view",
       "user.manage", "user.view", "staff.membership.manage", "role.manage", "session.revoke",
       "audit.view", "system.settings.manage", "featureflag.manage", "lookup.manage",
       "beneficiary.view", "case.view", "donation.view", "donation.export", "campaign.view",
@@ -172,6 +183,7 @@ const INTERNAL_ROLES: Array<{
     code: "CEO", nameFa: "مدیرعامل",
     descriptionFa: "بالاترین مرجع کسب‌وکار؛ تأییدهای نهایی و مشاهده سراسری",
     permissions: ALL([
+      "person.view", "case.assess", "beneficiary.sensitive.view",
       "user.view", "audit.view", "beneficiary.view", "beneficiary.approve", "beneficiary.archive",
       "case.view", "case.approve", "case.close", "case.export", "assistance.approve",
       "donation.view", "donation.export", "campaign.view", "campaign.create", "campaign.update",
@@ -189,6 +201,7 @@ const INTERNAL_ROLES: Array<{
     code: "OPERATIONS_MANAGER", nameFa: "مدیر عملیات",
     descriptionFa: "اداره یک بخش عملیاتی؛ تأییدهای محدود به بخش",
     permissions: ALL([
+      "person.view", "person.create", "person.update", "household.manage", "case.update", "case.assess", "beneficiary.sensitive.view",
       "user.view", "beneficiary.view", "beneficiary.create", "beneficiary.update",
       "beneficiary.approve", "beneficiary.archive", "beneficiary.document.view",
       "beneficiary.document.upload", "case.view", "case.create", "case.assign", "case.approve",
@@ -224,6 +237,7 @@ const INTERNAL_ROLES: Array<{
     code: "SOCIAL_WORK_MANAGER", nameFa: "مدیر امور مددکاری",
     descriptionFa: "مدیریت تیم مددکاری؛ تأیید سطح یک پرونده‌ها",
     permissions: ALL([
+      "person.view", "person.create", "person.update", "person.merge", "household.manage", "case.update", "case.assess", "beneficiary.sensitive.view",
       "beneficiary.view", "beneficiary.create", "beneficiary.update", "beneficiary.archive",
       "beneficiary.approve", "beneficiary.document.view", "beneficiary.document.upload",
       "case.view", "case.create", "case.assign", "case.approve", "case.close", "case.export",
@@ -236,6 +250,7 @@ const INTERNAL_ROLES: Array<{
     code: "SOCIAL_WORKER", nameFa: "مددکار اجتماعی",
     descriptionFa: "کار پرونده؛ پذیرش، ارزیابی و پیشنهاد کمک (همراهان نور)",
     permissions: ALL([
+      "person.view", "person.create", "person.update", "household.manage", "case.update", "case.assess", "beneficiary.sensitive.view",
       "beneficiary.view", "beneficiary.create", "beneficiary.update",
       "beneficiary.document.view", "beneficiary.document.upload",
       "case.view", "case.create", "assistance.propose", "helprequest.view", "helprequest.manage",
@@ -246,6 +261,7 @@ const INTERNAL_ROLES: Array<{
     code: "EMPOWERMENT_MANAGER", nameFa: "مدیر توانمندسازی",
     descriptionFa: "برنامه‌های توانمندسازی و اشتغال؛ تولیدکنندگان",
     permissions: ALL([
+      "person.view",
       "program.view", "program.manage", "enrollment.manage", "outcome.record", "producer.view",
       "producer.manage", "beneficiary.view", "product.view", "report.view", "org.view",
       "campaign.view",
@@ -289,6 +305,7 @@ const INTERNAL_ROLES: Array<{
     code: "HR_MANAGER", nameFa: "مدیر منابع انسانی",
     descriptionFa: "سازمان، کارکنان، عضویت‌های سازمانی",
     permissions: ALL([
+      "person.view",
       "user.view", "staff.membership.manage", "org.view", "department.manage", "employee.view",
       "employee.manage", "employment.history.manage", "lookup.manage", "report.view",
     ]),
@@ -314,6 +331,7 @@ const INTERNAL_ROLES: Array<{
     code: "AUDITOR", nameFa: "بازرس",
     descriptionFa: "دسترسی خواندنی سراسری + سجل حسابرسی؛ بدون هیچ مجوز تغییر",
     permissions: ALL([
+      "person.view",
       "audit.view", "audit.export", "report.view", "report.export",
       "user.view", "beneficiary.view", "case.view", "donation.view", "donation.export",
       "campaign.view", "sponsorship.view", "program.view", "product.view", "producer.view",
@@ -478,6 +496,170 @@ async function main() {
     await db.userRole.create({ data: { userId: u.id, roleId: roleIds.get("DONOR")!, scopeType: "global" } });
     console.log("demo donor created: donor@noorehsan.local");
   }
+
+  // 7. Lookup values (configurable categories & vocabularies — Stage 2)
+  const LOOKUPS: Array<[string, string, string, number]> = [
+    // family, code, labelFa, sortOrder
+    ["case_category", "medical", "درمان و سلامت", 1],
+    ["case_category", "housing", "مسکن", 2],
+    ["case_category", "education", "آموزش", 3],
+    ["case_category", "livelihood", "امرار معاش", 4],
+    ["case_category", "essential", "نیازهای ضروری زندگی", 5],
+    ["case_category", "employment", "اشتغال", 6],
+    ["case_category", "equipment", "تجهیزات و ابزار", 7],
+    ["case_category", "emergency", "کمک اضطراری", 8],
+    ["case_category", "other", "سایر", 9],
+    ["household_relation", "head", "سرپرست", 1],
+    ["household_relation", "spouse", "همسر", 2],
+    ["household_relation", "child", "فرزند", 3],
+    ["household_relation", "parent", "والد", 4],
+    ["household_relation", "guardian", "سرپرست قانونی", 5],
+    ["household_relation", "dependent", "متکی", 6],
+    ["household_relation", "sibling", "خواهر/برادر", 7],
+    ["household_relation", "other", "سایر", 8],
+    ["person_relation_kind", "donor", "خیر", 1],
+    ["person_relation_kind", "customer", "مشتری", 2],
+    ["person_relation_kind", "beneficiary", "همراه نور", 3],
+    ["person_relation_kind", "employee", "کارمند", 4],
+    ["person_relation_kind", "volunteer", "داوطلب", 5],
+    ["person_relation_kind", "corporate_representative", "نماینده حامی سازمانی", 6],
+    ["person_relation_kind", "other", "سایر", 7],
+    ["preferred_channel", "sms", "پیامک", 1],
+    ["preferred_channel", "call", "تماس تلفنی", 2],
+    ["preferred_channel", "email", "ایمیل", 3],
+    ["preferred_channel", "in_person", "حضوری", 4],
+    ["preferred_channel", "none", "بدون ترجیح", 5],
+    ["registration_source", "public_portal", "پرتال عمومی", 1],
+    ["registration_source", "office", "دفتر خیریه", 2],
+    ["registration_source", "walk_in", "مراجعه حضوری", 3],
+    ["registration_source", "campaign", "کمپین", 4],
+    ["registration_source", "referral", "معرفی", 5],
+    ["registration_source", "other", "سایر", 6],
+    ["housing_status", "owned", "ملکی", 1],
+    ["housing_status", "rented", "استیجاری", 2],
+    ["housing_status", "family", "در منزل اقوام", 3],
+    ["housing_status", "temporary", "موقت", 4],
+    ["housing_status", "homeless", "بی‌خانمان", 5],
+    ["housing_status", "other", "سایر", 6],
+    ["education_level", "illiterate", "بی‌سواد", 1],
+    ["education_level", "primary", "ابتدایی", 2],
+    ["education_level", "middle", "متوسطه اول", 3],
+    ["education_level", "high_school", "متوسطه دوم", 4],
+    ["education_level", "diploma", "دیپلم", 5],
+    ["education_level", "university", "دانشگاهی", 6],
+    ["education_level", "other", "سایر", 7],
+    ["employment_status", "unemployed", "بیکار", 1],
+    ["employment_status", "employed", "شاغل", 2],
+    ["employment_status", "part_time", "نیمه‌وقت", 3],
+    ["employment_status", "self_employed", "آزاد", 4],
+    ["employment_status", "retired", "بازنشسته", 5],
+    ["employment_status", "student", "دانش‌آموز/دانشجو", 6],
+    ["employment_status", "incapable", "ناتوان از کار", 7],
+    ["employment_status", "other", "سایر", 8],
+    ["consent_kind", "privacy_policy", "سیاست حریم خصوصی", 1],
+    ["consent_kind", "data_processing", "پردازش داده‌های شخصی", 2],
+    ["consent_kind", "marketing", "اطلاع‌رسانی تبلیغاتی", 3],
+    ["consent_kind", "photography", "تصویربرداری و انتشار", 4],
+    ["consent_kind", "other", "سایر", 5],
+  ];
+  for (const [family, code, labelFa, sortOrder] of LOOKUPS) {
+    await db.lookupValue.upsert({
+      where: { family_code: { family, code } },
+      create: { family, code, labelFa, sortOrder },
+      update: { labelFa, sortOrder },
+    });
+  }
+  console.log(`lookup values: ${LOOKUPS.length}`);
+
+  // 8. System settings (configurable duplicate rules + approval threshold — Stage 2)
+  const settings: Array<[string, unknown, string]> = [
+    [
+      "people.duplicate_rules",
+      {
+        threshold: 0.75,
+        rules: [
+          { field: "nationalId", method: "exact", weight: 1.0, enabled: true },
+          { field: "phone", method: "exact", weight: 0.7, enabled: true },
+          { field: "email", method: "exact", weight: 0.7, enabled: true },
+          { field: "fullName", method: "fuzzy", weight: 0.6, enabled: true },
+        ],
+      },
+      "People duplicate-detection matching rules (weights sum-bounded)",
+    ],
+    ["cases.approval_threshold_toman", 20_000_000, "Estimated cost above which CEO (L2) approval is required"],
+    ["cases.default_priority", "medium", "Default case priority"],
+  ];
+  for (const [key, value, description] of settings) {
+    await db.systemSetting.upsert({
+      where: { key },
+      create: { key, valueJson: JSON.stringify(value), description },
+      update: {},
+    });
+  }
+  console.log(`system settings: ${settings.length}`);
+
+  // 9. Demo beneficiaries + household (Stage 2 verification data; documented, removable)
+  const demoBeneficiaries: Array<{
+    firstName: string; lastName: string; phone: string; status: string;
+    employment: string; income: number; housing: string; health: string; social: string;
+  }> = [
+    { firstName: "فاطمه", lastName: "حسینی", phone: "09351111111", status: "active", employment: "unemployed", income: 0, housing: "rented", health: "بیماری مزمن — تحت درمان", social: "سرپرست خانوار سه‌نفره" },
+    { firstName: "احمد", lastName: "مرادی", phone: "09352222222", status: "under_assessment", employment: "part_time", income: 4_000_000, housing: "family", health: "", social: "خارج از شهر سکونت دارد" },
+    { firstName: "زینب", lastName: "کاظمی", phone: "09353333333", status: "approved", employment: "incapable", income: 0, housing: "temporary", health: "", social: "" },
+  ];
+  for (const [i, b] of demoBeneficiaries.entries()) {
+    const existingPerson = await db.person.findUnique({ where: { phone: b.phone } });
+    if (existingPerson) continue;
+    const person = await db.person.create({
+      data: {
+        firstName: b.firstName, lastName: b.lastName, phone: b.phone,
+        preferredChannel: "call", verificationStatus: i === 0 ? "verified" : "unverified",
+        registrationSource: "office", address: "تهران",
+        dedupKey: `demo-beneficiary:${randomUUID()}`,
+        relations: { create: [{ kind: "beneficiary" }] },
+        consents: { create: [{ kind: "data_processing", granted: true, recordedById: admin!.id }] },
+      },
+    });
+    await db.beneficiary.create({
+      data: {
+        personId: person.id,
+        beneficiaryCode: `BEN-9000${i + 1}`,
+        status: b.status,
+        employmentStatus: b.employment,
+        monthlyIncomeToman: b.income,
+        housingStatus: b.housing,
+        healthStatus: b.health || null,
+        socialCircumstances: b.social || null,
+      },
+    });
+    await db.beneficiaryStatusHistory.create({
+      data: { beneficiaryId: (await db.beneficiary.findUnique({ where: { personId: person.id } }))!.id, fromStatus: "", toStatus: "registered", reason: "seed", actorId: admin!.id },
+    });
+  }
+  // Household for the first beneficiary + a linked portal account for her
+  const fatemeh = await db.person.findUnique({ where: { phone: "09351111111" } });
+  if (fatemeh) {
+    const ben = await db.beneficiary.findUnique({ where: { personId: fatemeh.id } });
+    const householdExists = await db.household.findFirst({ where: { headPersonId: fatemeh.id } });
+    if (ben && !householdExists) {
+      const h = await db.household.create({
+        data: { nameFa: "خانواده حسینی", address: "تهران", headPersonId: fatemeh.id },
+      });
+      await db.householdMember.create({ data: { householdId: h.id, personId: fatemeh.id, relation: "head", isHead: true } });
+      await db.beneficiary.update({ where: { id: ben.id }, data: { householdId: h.id } });
+    }
+    if (!(await db.user.findUnique({ where: { phone: fatemeh.phone! } }))) {
+      const u = await db.user.create({
+        data: { personId: fatemeh.id, phone: fatemeh.phone, displayNameFa: `${fatemeh.firstName} ${fatemeh.lastName}`, status: "active" },
+      });
+      await db.credential.create({ data: { userId: u.id, passwordHash: await hash("NecBenef!2026x", ARGON_OPTS) } });
+      await db.userRole.create({ data: { userId: u.id, roleId: roleIds.get("BENEFICIARY")!, scopeType: "global" } });
+      await db.notification.create({
+        data: { userId: u.id, titleFa: "پرتال همراه نور فعال شد", bodyFa: "می‌توانید وضعیت پرونده و مدارک خود را از بخش «همراه نور» پیگیری کنید.", link: "/account/beneficiary" },
+      });
+    }
+  }
+  console.log("demo beneficiaries ensured (3)");
 
   console.log(`== Stage 1 seed: done at ${now.toISOString()} ==`);
 }

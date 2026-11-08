@@ -5,6 +5,84 @@
 
 ---
 
+## Stage 2 — People, Beneficiaries and Support Case Management ✅ COMPLETE
+
+**Date:** 2026-11-09 · **Per:** owner's STAGE 2 prompt (ROADMAP S3 scope)
+
+### What was shipped
+
+1. **Unified people registry (§1–2):** `Person` extended (contact, address, birth date,
+   preferred channel, verification status, registration source); relationship types via
+   `PersonRelation` (donor/customer/beneficiary/employee/volunteer/corporate_representative/
+   other); tags, consent records, interaction history, documents, portal update-requests.
+   **Duplicate detection** with configurable weighted rules in `SystemSetting`
+   (nationalId/phone/email exact + fuzzy Persian-normalized full name; threshold 0.75) —
+   live scanning on the create form, 409-with-candidates guard on create, authorized
+   **merge** (transactional reference move + soft-delete + `PersonMergeLog` + audit).
+2. **Households (§4):** `Household` + `HouseholdMember → Person` (D-015), directed
+   person-to-person ties, duplicate-membership and one-active-household guards, historical
+   memberships via `endedAt`.
+3. **Beneficiaries همراه نور (§3, §5):** registration reusing registry persons (no
+   duplicates), full socio-economic profile with **P3 field-level gating**
+   (`beneficiary.sensitive.view` + `beneficiary.sensitive.viewed` audit), 8 configurable
+   statuses with permission-checked transitions and append-only history; masked auditor
+   views; optimistic locking.
+4. **Support cases (§6–8):** categories from `LookupValue` (9 seeded, admin-configurable),
+   case numbers `CASE-1405-####`, priority, amount set (requested/estimated/approved/
+   collected/paid/remaining computed from disbursed assistance), 14-state **configurable
+   workflow** (register → review → social assessment → document verification → financial
+   evaluation → approval → funding → delivery → follow-up → closure; reject/return/
+   suspend/reopen) with per-transition permissions and full history; **SoD approvals**
+   (creator≠approver, proposer≠approver) with CEO L2 above the configurable threshold;
+   assignments with primary-worker + notifications; assessments (social/document/
+   financial); follow-up tasks with overdue alerts; visit/contact records; urgent-case
+   escalation to managers; merged case timeline.
+5. **Documents (§9):** private storage outside `public/` (`storage/private/`), UUID keys,
+   magic-byte MIME sniffing + extension allowlist + 10 MB cap, authorized attachment
+   streaming with per-read audit; no public file URLs exist.
+6. **Self-service portal (§10):** `/account/beneficiary` — own masked profile, case
+   statuses + timelines + entitlements, document submission (review queue + worker
+   notification), profile update requests reviewed by the office; beneficiaries can never
+   reach office APIs (portal isolation) or approve their own cases.
+7. **Reports (§11):** `/office/reports` + API — beneficiary counts by status, household
+   stats, cases by category/status, average processing time, overdue follow-ups, social
+   worker workload, support distribution; aggregates only (anonymized).
+8. **Dashboards/nav updated:** social-work widgets now live (active cases, in-review,
+   overdue tasks), module status cards flipped to live, sidebar groups activated.
+
+### Verification
+
+| Item | Result |
+|---|---|
+| Unit tests | **35/35** (17 new: duplicate scoring, workflow maps, lifecycle permissions, P3 masking, lookups) |
+| Integration | **92/92** `scripts/stage2_verify.mjs` — duplicates+merge, household guards, full case lifecycle incl. reject/return/suspend/reopen paths, SoD + CEO L2 threshold, sensitive masking (auditor masked, manager unmasked, **leak found & fixed**), document security (type sniffing, denied roles, no public URL), self-service restrictions, assignment boundaries (worker2 → 404), reports permission, audit coverage (merge/approvals/denials/sensitive views) |
+| Stage 1 regression | **51/51** still green |
+| Lint | 0 errors / 0 warnings |
+| Browser | beneficiaries list + case detail (workflow/timeline/approvals) + self-service portal verified visually; client crash in DocumentsPanel (missing `useRef`) found via browser and fixed |
+| Mirror probe | PASS (site untouched) |
+
+### Notable fixes found by verification
+
+- P3 leak: `getBeneficiary` returned `person.nationalId` unmasked on the detail path — fixed
+  and regression-covered.
+- Duplicate guard ordering: soft candidates now precede hard uniqueness conflicts.
+- MIME sniffing accepted <12-byte buffers blindly — tightened.
+- Reports service had an invalid Prisma include (500) — fixed.
+
+### Known limitations (explicit)
+
+- Case `collectedAmountToman` is donation-driven and stays 0 until Stage 4 links donations;
+  ledger postings for assistance arrive with the immutable ledger (Stage 4).
+- Document preview is attachment-download only (inline viewer + AV hook at hardening stage).
+- Household member relation edits reuse the same table (no separate history rows beyond
+  endedAt) — full membership history is preserved by keeping ended rows.
+
+### Next stage
+
+Awaiting the owner's STAGE 3 prompt (per ROADMAP: donors, donations & the immutable ledger).
+
+---
+
 ## Stage 1 — Core Platform, Authentication, RBAC and Admin Shell ✅ COMPLETE
 
 **Date:** 2026-11-09 · **Per:** owner's STAGE 1 prompt (ROADMAP S1+S2 merged, D-011)

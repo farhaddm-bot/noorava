@@ -72,6 +72,18 @@ Roles attach to `User`; public roles and internal roles never share a session bo
 An internal employee may also hold public roles (e.g. buys from the shop) but in a
 separate public session.
 
+## 2.5 Stage 2 additions (implemented)
+
+New permission codes (family in parentheses): `person.view/create/update/merge` (person),
+`household.manage` (person), `case.update`, `case.assess` (case), `beneficiary.sensitive.view`
+(beneficiary). Mappings: SADMIN all; `SOCIAL_WORK_MANAGER` person.*/merge + household +
+case.update/assess + sensitive; `SOCIAL_WORKER` person.view/create/update + household +
+case.update/assess + sensitive (own scope) — **assigned-only case visibility**; `CEO` and
+`OPERATIONS_MANAGER` person.view (+ops: create/update/household/assess/sensitive);
+`EMPOWERMENT_MANAGER`/`AUDITOR`/`HR_MANAGER` person.view only (auditor stays masked — no
+sensitive view, no document.view). `person.merge` is held only by SADMIN +
+SOCIAL_WORK_MANAGER.
+
 ## 3. Permission Registry & Matrix (internal roles)
 
 Legend: `●` full · `◐` scoped (see §5) · `○` read-only · `—` none.

@@ -266,3 +266,41 @@ Load testing the audit table's write volume belongs to Stage 11 hardening.
 
 **Consequences:** Audit queries filter on `action=access.denied`; the admin audit page
 surfaces them by default. Volume is bounded (denials are anomalous by design).
+
+---
+
+## D-015 — Households reference Person; no FamilyMember duplicate entity
+
+**Date:** 2026-11-09 (Stage 2) · **Status:** Accepted
+
+**Context:** DATA_MODEL §5 sketched `FamilyMember` with embedded name/nationalId columns,
+which contradicts §1's binding rule that natural-person attributes exist only in `Person`.
+
+**Decision:** `HouseholdMember(householdId, personId, relation, isHead, joinedAt, endedAt)`
+references Person. Members without their own records (e.g. minors) get Person rows with
+nullable nationalId. Active membership is unique per person (one active household), ended
+memberships are kept as history, and duplicate-membership conflicts return 409.
+
+**Consequences:** DATA_MODEL §5 [3] corrected; person profiles show household + directed
+`PersonRelationship` ties; merges move/merge memberships safely (clash → ended row).
+
+---
+
+## D-016 — Workflow & categories: code-owned maps + DB-configurable parameters
+
+**Date:** 2026-11-09 (Stage 2) · **Status:** Accepted
+
+**Context:** The owner requires a *configurable* case workflow and configurable case
+categories, while keeping transitions auditable and testable.
+
+**Decision:** Transition graphs (`CASE_WORKFLOW`, `BENEFICIARY_TRANSITIONS`) and the
+transition→permission mapping live as typed, unit-tested constants (workflow shape changes
+ship in code); *parameters* are DB-configurable: case categories/statuses vocabularies are
+`LookupValue` rows (SADMIN `lookup.manage`), the high-value approval threshold and
+duplicate-detection rules are `SystemSetting` rows. Rejection requires `case.approve`
+(authority decision); closure requires `case.close` + a reason; high-value (≥ threshold,
+default ۲۰٬۰۰۰٬۰۰۰ تومان) requires a CEO L2 approval row; creator≠approver (SoD) and
+proposer≠approver are enforced in services with regression tests.
+
+**Consequences:** Workflow changes are one diff + tests; category additions need no deploy;
+all transitions write append-only history + audit events.

@@ -101,11 +101,16 @@ export async function getDashboardStats(actor: Actor) {
     );
   }
   if (isSwMgr || codes.includes("SOCIAL_WORKER")) {
+    const [activeCases, pendingAssessments, overdue] = await Promise.all([
+      db.supportCase.count({ where: { status: { in: ["approved", "funding", "in_delivery", "follow_up"] } } }),
+      db.supportCase.count({ where: { status: { in: ["initial_review", "social_assessment", "document_verification", "financial_evaluation"] } } }),
+      db.caseTask.count({ where: { status: "open", dueAt: { lt: new Date() } } }),
+    ]);
     cards.push(
-      pending("active_cases", "پرونده‌های حمایتی فعال", "مرحله ۳"),
-      pending("assessments", "ارزیابی‌های در انتظار", "مرحله ۳"),
+      { key: "active_cases", labelFa: "پرونده‌های حمایتی فعال", value: activeCases, status: "live", link: "/office/cases" },
+      { key: "assessments", labelFa: "پرونده‌های در جریان بررسی", value: pendingAssessments, status: "live", link: "/office/cases" },
+      { key: "overdue_tasks", labelFa: "پیگیری‌های معوق", value: overdue, status: "live", link: "/office/cases" },
       { key: "welfare_staff", labelFa: "مددکاران فعال", value: await db.staffMembership.count({ where: { status: "active", deletedAt: null, department: { code: "WELFARE" } } }), status: "live" },
-      pending("help_requests", "درخواست‌های کمک جدید", "مرحله ۷"),
     );
   }
   if (isStore) {
@@ -150,7 +155,8 @@ export async function getDashboardStats(actor: Actor) {
     })),
     moduleStatus: [
       { key: "identity", labelFa: "هویت و دسترسی", status: "live" as const, stage: "۱" },
-      { key: "beneficiaries", labelFa: "همراهان نور و پرونده‌ها", status: "pending" as const, stage: "۳" },
+      { key: "people", labelFa: "دفتر اشخاص و خانوارها", status: "live" as const, stage: "۲" },
+      { key: "beneficiaries", labelFa: "همراهان نور و پرونده‌های حمایتی", status: "live" as const, stage: "۲" },
       { key: "donations", labelFa: "کمک‌های مالی و دفتر مالی", status: "pending" as const, stage: "۴" },
       { key: "programs", labelFa: "توانمندسازی و تولید", status: "pending" as const, stage: "۵" },
       { key: "orders", labelFa: "فروشگاه و سفارش‌ها", status: "pending" as const, stage: "۶" },

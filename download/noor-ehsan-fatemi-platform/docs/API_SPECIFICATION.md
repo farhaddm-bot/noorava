@@ -146,7 +146,38 @@ denial audit (`access.denied`) applies to **every** permission check failure, re
 | `POST /api/v1/auth/password` | 🔒 session | change password (re-hash, revoke other sessions) |
 | `GET/POST /api/v1/office/users` · `/roles` | `user.manage` / `role.manage` | admin surfaces |
 
-### Beneficiaries & Cases (Stage 3)
+### 6.2 Shipped — Stage 2 (people, households, beneficiaries, cases)
+
+All verified by `scripts/stage2_verify.mjs` (92 checks).
+
+| Method & path | AuthZ | Notes |
+|---|---|---|
+| `GET/POST /api/v1/office/people` | `person.view` / `person.create` | POST returns 409 + scored duplicate candidates unless `?force=true` |
+| `GET/PATCH /api/v1/office/people/{id}` | `person.view` / `person.update` | P3 nationalId gated + `person.sensitive.viewed` audit |
+| `POST/DELETE /api/v1/office/people/{id}/tags` · `/relations` · `/relationships` · `/consents` · `/interactions` | `person.update` (+`household.manage` for relationships) | |
+| `POST /api/v1/office/people/{id}/merge` | `person.merge` | transactional merge + PersonMergeLog |
+| `POST /api/v1/office/people/{id}/documents` · `GET …/{docId}` | `person.update` | private storage, sniffed MIME, attachment streaming |
+| `GET /api/v1/office/people/duplicates` | `person.view` | `?personId=` or draft params; configurable rules |
+| `GET/POST /api/v1/office/people/update-requests` | `person.view` / `person.update` | review portal requests (`?id=`, decision) |
+| `GET/POST /api/v1/office/households` · `GET/PATCH …/{id}` · `POST …/members` · `PATCH/DELETE /households/members/{memberId}` | `household.manage` | duplicate-membership guards |
+| `GET/POST /api/v1/office/beneficiaries` | `beneficiary.view` / `beneficiary.create` | scope-filtered, P3 masked |
+| `GET/PATCH /api/v1/office/beneficiaries/{id}` | `beneficiary.view` / `beneficiary.update` | detail logs `beneficiary.sensitive.viewed`; version lock |
+| `POST /api/v1/office/beneficiaries/{id}/status` | per-transition | lifecycle map §5 RBAC |
+| `POST /api/v1/office/beneficiaries/{id}/documents` · `GET …/{docId}` | `beneficiary.document.upload` / `.view` | P3 read audit |
+| `GET/POST /api/v1/office/cases` | `case.view` / `case.create` | worker scope = assigned-only |
+| `GET/PATCH /api/v1/office/cases/{id}` | `case.view` / `case.update` | detail includes merged timeline |
+| `POST /api/v1/office/cases/{id}/status` | per-transition | workflow map; closed needs reason |
+| `POST/DELETE /api/v1/office/cases/{id}/assignments` | `case.assign` | notifications to assignee |
+| `POST /api/v1/office/cases/{id}/assessments` | `case.assess` | P3 needsSummary |
+| `POST /api/v1/office/cases/{id}/approvals` | `case.approve` | SoD + L1/L2 threshold |
+| `POST /api/v1/office/cases/{id}/tasks` · `PATCH /office/cases/tasks/{taskId}` | `case.update` | follow-ups |
+| `POST /api/v1/office/cases/{id}/assistance` · `POST /office/assistance/{id}` | `assistance.propose` / `assistance.approve` | paid amount recompute |
+| `POST /api/v1/office/cases/{id}/interactions` · `/escalate` · `GET …/timeline` | `case.update` / `case.view` | visits, urgent escalation, timeline |
+| `GET /api/v1/office/cases/overdue-tasks` | office session | scoped alerts |
+| `GET /api/v1/office/protection-reports` | `report.view` | aggregates only |
+| `GET /api/v1/public/me/beneficiary` · `/cases` · `/documents` · `POST /documents` · `POST /update-requests` | public session | self-service §10; own scope only |
+
+### Beneficiaries & Cases (Stage 3 legacy plan — superseded by §6.2)
 | Method & path | Permission |
 |---|---|
 | `GET /api/v1/beneficiaries` · `/{id}` | `beneficiary.view` (scope-filtered; masked per §5 RBAC) |

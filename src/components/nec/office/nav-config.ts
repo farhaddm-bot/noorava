@@ -27,6 +27,7 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "people",
     labelFa: "اشخاص",
     items: [
+      { labelFa: "دفتر اشخاص", href: "/office/people", permission: "person.view" },
       { labelFa: "کاربران", href: "/office/users", permission: "user.view" },
       { labelFa: "کارکنان", permission: "employee.view", stage: 8 },
     ],
@@ -35,8 +36,9 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "beneficiaries",
     labelFa: "همراهان نور و پرونده‌ها",
     items: [
-      { labelFa: "همراهان نور", permission: "beneficiary.view", stage: 3 },
-      { labelFa: "پرونده‌های حمایتی", permission: "case.view", stage: 3 },
+      { labelFa: "همراهان نور", href: "/office/beneficiaries", permission: "beneficiary.view" },
+      { labelFa: "پرونده‌های حمایتی", href: "/office/cases", permission: "case.view" },
+      { labelFa: "خانوارها", href: "/office/households", permission: "household.manage" },
       { labelFa: "درخواست‌های کمک", permission: "helprequest.view", stage: 7 },
     ],
   },
@@ -94,6 +96,7 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "reports",
     labelFa: "گزارش‌ها",
     items: [
+      { labelFa: "گزارش‌های حمایت", href: "/office/reports", permission: "report.view" },
       { labelFa: "گزارش‌های سازمانی", permission: "report.view", stage: 10 },
       { labelFa: "شفافیت", permission: "transparency.publish", stage: 10 },
     ],
@@ -136,10 +139,14 @@ export function breadcrumbsFor(pathname: string): Array<{ label: string; href?: 
   const parts = pathname.split("/").filter(Boolean).slice(1); // drop "office"
   if (parts.length === 0) return crumbs;
   const LABELS: Record<string, string> = {
-    users: "کاربران", new: "ایجاد کاربر", roles: "نقش‌ها و مجوزها",
+    users: "کاربران", new: "ایجاد", roles: "نقش‌ها و مجوزها",
     invitations: "دعوت‌نامه‌های کارکنان", audit: "رویدادهای حسابرسی",
     profile: "پروفایل", security: "امنیت", notifications: "اعلان‌ها",
     invite: "دعوت‌نامه", accept: "پذیرش دعوت‌نامه",
+    people: "دفتر اشخاص", beneficiaries: "همراهان نور",
+    cases: "پرونده‌های حمایتی", households: "خانوارها",
+    members: "اعضا", documents: "اسناد", tasks: "پیگیری‌ها",
+    reports: "گزارش‌های حمایت", duplicates: "مغایرت‌های احتمالی",
     "403": "دسترسی غیرمجاز", "404": "یافت نشد",
   };
   let path = "/office";

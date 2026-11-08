@@ -5,6 +5,10 @@
 > App Router route groups per `ARCHITECTURE.md` §2.1; the fast pre-filter lives in
 > `src/proxy.ts` (Next 16 renamed middleware → proxy). UI labels are Persian (product
 > language); routes are English (engineering language) — per `DOMAIN_GLOSSARY.md` §2.
+> Shipped in Stage 2 additionally: `/office/people{,/new,/[id]}`, `/office/households{,/[id]}`,
+> `/office/beneficiaries{,/new,/[id],/[id]/edit}`, `/office/cases{,/new,/[id]}`,
+> `/office/reports`, `/account/beneficiary`. The office sidebar's «همراهان نور و پرونده‌ها»
+> and «دفتر اشخاص» groups are now live; `/office/help-requests` remains stage 7.
 > Shipped in Stage 1: `/login`, `/register`, `/forgot-password`, `/reset-password`,
 > `/verify-email`, `/account{,/profile,/security,/notifications}`, `/403`,
 > `/office/login`, `/office/invite/accept`, `/office`, `/office/users{,/new,/[id]}`,
