@@ -1,0 +1,154 @@
+/**
+ * Office navigation model — the 14 groups mandated by the owner's STAGE 1.
+ * Every item carries its permission; the sidebar renders an item only when the
+ * actor holds that permission (cosmetic aid only — pages re-verify server-side).
+ * Items whose modules ship in later stages render disabled with a stage chip.
+ */
+export interface NavItem {
+  labelFa: string;
+  href?: string; // present = live route (exists in this stage)
+  permission?: string;
+  stage?: number; // future stage badge
+}
+
+export interface NavGroup {
+  key: string;
+  labelFa: string;
+  items: NavItem[];
+}
+
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    key: "dashboard",
+    labelFa: "پیشخوان",
+    items: [{ labelFa: "نمای کلی", href: "/office" }],
+  },
+  {
+    key: "people",
+    labelFa: "اشخاص",
+    items: [
+      { labelFa: "کاربران", href: "/office/users", permission: "user.view" },
+      { labelFa: "کارکنان", permission: "employee.view", stage: 8 },
+    ],
+  },
+  {
+    key: "beneficiaries",
+    labelFa: "همراهان نور و پرونده‌ها",
+    items: [
+      { labelFa: "همراهان نور", permission: "beneficiary.view", stage: 3 },
+      { labelFa: "پرونده‌های حمایتی", permission: "case.view", stage: 3 },
+      { labelFa: "درخواست‌های کمک", permission: "helprequest.view", stage: 7 },
+    ],
+  },
+  {
+    key: "donors",
+    labelFa: "خیرین و حامیان",
+    items: [
+      { labelFa: "خیرین", permission: "donation.view", stage: 4 },
+      { labelFa: "حامیان سازمانی", permission: "sponsorship.view", stage: 4 },
+    ],
+  },
+  {
+    key: "donations",
+    labelFa: "کمک‌های مالی و کمپین‌ها",
+    items: [
+      { labelFa: "کمک‌های مالی", permission: "donation.view", stage: 4 },
+      { labelFa: "کمپین‌ها", permission: "campaign.view", stage: 4 },
+    ],
+  },
+  {
+    key: "empowerment",
+    labelFa: "توانمندسازی",
+    items: [
+      { labelFa: "برنامه‌های توانمندسازی", permission: "program.view", stage: 5 },
+      { labelFa: "تولیدکنندگان", permission: "producer.view", stage: 5 },
+    ],
+  },
+  {
+    key: "store",
+    labelFa: "محصولات و فروشگاه",
+    items: [
+      { labelFa: "محصولات", permission: "product.view", stage: 5 },
+      { labelFa: "تولید", permission: "production.view", stage: 5 },
+    ],
+  },
+  {
+    key: "orders",
+    labelFa: "سفارش‌ها و انبار",
+    items: [
+      { labelFa: "سفارش‌ها", permission: "order.view", stage: 6 },
+      { labelFa: "انبار", permission: "inventory.view", stage: 5 },
+      { labelFa: "ارسال و مرجوعی", permission: "shipment.view", stage: 6 },
+    ],
+  },
+  {
+    key: "finance",
+    labelFa: "مالی",
+    items: [
+      { labelFa: "دفتر مالی", permission: "ledger.view", stage: 4 },
+      { labelFa: "هزینه‌ها", permission: "expense.create", stage: 4 },
+      { labelFa: "مغایرت‌گیری", permission: "finance.reconciliation.run", stage: 4 },
+    ],
+  },
+  {
+    key: "reports",
+    labelFa: "گزارش‌ها",
+    items: [
+      { labelFa: "گزارش‌های سازمانی", permission: "report.view", stage: 10 },
+      { labelFa: "شفافیت", permission: "transparency.publish", stage: 10 },
+    ],
+  },
+  {
+    key: "org",
+    labelFa: "سازمان",
+    items: [
+      { labelFa: "واحدهای سازمانی", permission: "org.view", stage: 8 },
+      { labelFa: "ارتباطات", permission: "contactmessage.view", stage: 9 },
+    ],
+  },
+  {
+    key: "content",
+    labelFa: "محتوا",
+    items: [
+      { labelFa: "صفحات محتوا", permission: "content.view", stage: 9 },
+      { labelFa: "پرسش‌های متداول", permission: "faq.manage", stage: 9 },
+    ],
+  },
+  {
+    key: "settings",
+    labelFa: "تنظیمات سیستمی",
+    items: [
+      { labelFa: "نقش‌ها و مجوزها", href: "/office/roles", permission: "user.view" },
+      { labelFa: "دعوت‌نامه‌های کارکنان", href: "/office/invitations", permission: "user.manage" },
+      { labelFa: "پیکربندی سیستم", permission: "system.settings.manage", stage: 11 },
+    ],
+  },
+  {
+    key: "audit",
+    labelFa: "سجل حسابرسی",
+    items: [{ labelFa: "رویدادهای حسابرسی", href: "/office/audit", permission: "audit.view" }],
+  },
+];
+
+/** Breadcrumb chain for a pathname (mirrors the sidebar tree). */
+export function breadcrumbsFor(pathname: string): Array<{ label: string; href?: string }> {
+  const crumbs: Array<{ label: string; href?: string }> = [{ label: "پنل سازمانی", href: "/office" }];
+  const parts = pathname.split("/").filter(Boolean).slice(1); // drop "office"
+  if (parts.length === 0) return crumbs;
+  const LABELS: Record<string, string> = {
+    users: "کاربران", new: "ایجاد کاربر", roles: "نقش‌ها و مجوزها",
+    invitations: "دعوت‌نامه‌های کارکنان", audit: "رویدادهای حسابرسی",
+    profile: "پروفایل", security: "امنیت", notifications: "اعلان‌ها",
+    invite: "دعوت‌نامه", accept: "پذیرش دعوت‌نامه",
+    "403": "دسترسی غیرمجاز", "404": "یافت نشد",
+  };
+  let path = "/office";
+  for (const part of parts) {
+    path += `/${part}`;
+    // Opaque IDs render without label (detail pages set their own title)
+    const label = LABELS[part] ?? (part.startsWith("cuid") || part.length > 24 ? undefined : part);
+    if (label) crumbs.push({ label, href: path });
+    else crumbs.push({ label: "جزئیات", href: path });
+  }
+  return crumbs;
+}

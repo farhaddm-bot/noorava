@@ -1,8 +1,10 @@
 # API SPECIFICATION — Design Standards & Endpoint Map
 
-> **Status:** Stage 0 (revised per owner's STAGE 0 prompt, 2026-11-09). Conventions are
-> binding from the first endpoint (Stage 2). Endpoints are added per stage and marked with
-> their stage; the contract here is the single reference for frontend/backend integration.
+> **Status:** Stage 1 (implemented per owner's STAGE 1 prompt, 2026-11-09). Conventions are
+> binding and now enforced by `src/lib/http.ts` (envelope, requestId, rate limiting) and
+> `src/lib/auth/guards.ts` (AuthN/AuthZ). Endpoints shipped in Stage 1 are listed in §6.1;
+> later stages extend §6 and mark their additions. The contract here is the single reference
+> for frontend/backend integration.
 
 ## 1. General Conventions
 
@@ -98,6 +100,41 @@
 ## 6. Endpoint Map (initial — grows per stage)
 
 Legend: 🔓 public session optional · 🔒 permission required · stage added.
+
+### 6.1 Shipped — Stage 1 (identity, auth, RBAC, admin)
+
+All verified by `scripts/stage1_verify.mjs` (51 checks).
+
+| Method & path | AuthZ | Notes |
+|---|---|---|
+| `GET /api/v1/auth/csrf` | — | issues `nec_csrf` double-submit cookie |
+| `POST /api/v1/auth/register` | 🔓 + CSRF | public account (DONOR/CUSTOMER/BENEFICIARY kind); returns email-verify token in console transport |
+| `POST /api/v1/auth/login` | 🔓 + CSRF | body `{identity, password, portal: public\|office, totp?}`; office requires active StaffMembership; lockout after 5 fails |
+| `POST /api/v1/auth/logout` | session + CSRF | revokes current portal session |
+| `GET /api/v1/auth/me` | session | identity + roles + effective permissions snapshot |
+| `PUT /api/v1/auth/password` | session + CSRF | change password → revokes all other sessions (both portals) |
+| `POST /api/v1/auth/password/reset-request` | 🔓 + CSRF | no account enumeration; single-use token |
+| `POST /api/v1/auth/password/reset-confirm` | 🔓 + CSRF | token + new password; revokes all sessions |
+| `POST /api/v1/auth/email/verify` | 🔓 + CSRF | consumes one-time token |
+| `POST /api/v1/auth/mfa/setup` | session + CSRF | returns TOTP secret + otpauth URI |
+| `POST /api/v1/auth/mfa/enable` / `disable` | session + CSRF | disable requires password |
+| `GET /api/v1/auth/sessions` · `DELETE /{id}` | session + CSRF | device/session visibility + self-revocation |
+| `GET /api/v1/auth/login-history` | session | own 50 attempts |
+| `GET/PATCH /api/v1/notifications` | session + CSRF | in-app notifications; mark read (ids/all) |
+| `GET /api/v1/search` | office session | permission-filtered global search |
+| `GET/POST /api/v1/office/users` | `user.view` / `user.manage` + CSRF | list (page/q/status) / create staff user |
+| `GET/PATCH /api/v1/office/users/{id}` | `user.view` / `user.manage` + CSRF | detail (effective permissions, sessions, history) / status + department |
+| `POST/DELETE /api/v1/office/users/{id}/roles` | `user.manage` + CSRF | assign (scope) / revoke; office-role revoke also kills office sessions |
+| `GET /api/v1/office/roles` · `/permissions` | `user.view` | role catalog + permission registry |
+| `GET/POST /api/v1/office/invitations` · `POST /{id}/revoke` | `user.manage` + CSRF | one-time invite links, shown once |
+| `POST /api/v1/office/invitations/accept` | 🔓 + CSRF | token-gated; creates User+Credential+membership+roles |
+| `GET/POST /api/v1/office/departments` | `user.view` / `department.manage` + CSRF | |
+| `GET /api/v1/office/audit-logs` | `audit.view` | query + page/sort/filter; denials appear as `access.denied` |
+| `GET /api/v1/office/stats` | office session | role-aware dashboard aggregates (real queries) |
+
+Error envelope, CSRF (`X-CSRF-Token` on every non-GET), portal isolation (`PORTAL_MISMATCH`),
+request correlation (`X-Request-Id`) and rate limits are live as specified in §1–§3; the
+denial audit (`access.denied`) applies to **every** permission check failure, read or write.
 
 ### Auth / Identity (Stage 2)
 | Method & path | Permission | Notes |

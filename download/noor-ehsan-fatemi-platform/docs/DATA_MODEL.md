@@ -724,3 +724,38 @@ erDiagram
 Fulfillment. 9. M009 Org + Communication + Content + Reporting + Config + Audit views.
 Every migration is reversible-checked and applied via `prisma migrate` (D-009); seeds are
 idempotent.
+
+## 9. Physical Schema — M001 (Stage 1, implemented)
+
+> Prisma migration `20261108…_m001_identity_rbac_core` on SQLite (`db/custom.db`),
+> generated from `prisma/schema.prisma`. This section documents the *real* schema;
+> §5 above remains the full logical catalog for future stages.
+
+**Implemented models (13):**
+
+| Model | Notes vs §5 |
+|---|---|
+| `Person` | [2] minimal: firstName/lastName/nationalId(P3, unique)/phone(unique)/email/address/dedupKey(unique) |
+| `User` | [1]: personId UQ→Person, email/phone UQ, displayNameFa, status(active/locked/disabled), mfaEnabled/mfaSecret/mfaConfirmedAt, soft delete |
+| `Credential` | [1]: userId UQ, argon2id hash, failedAttempts, lockedUntil, mustChangePassword, lastChangedAt |
+| `Session` | [1]: portal(public/office), tokenHash UQ (sha256 of 256-bit opaque token), ip/userAgent/createdIp, lastSeenAt, **idleExpiresAt** + **absoluteExpiresAt**, revokedAt/revokedReason; idx(userId,portal), idx(idleExpiresAt), idx(absoluteExpiresAt) |
+| `Role` | [1]: code UQ, nameFa, portal(office/public), isSystem, soft |
+| `Permission` | [1]: code UQ, family, descriptionEn; idx(family) |
+| `RolePermission` | (roleId, permissionId) PK |
+| `UserRole` | userId+roleId+scopeType+scopeId UQ, validFrom/validTo window, assignedById→User; `scopeId=""` when global (SQLite NULL-unique semantics) |
+| `StaffMembership` | [1]: userId UQ, employeeNo UQ (EMP-####), departmentId→Department, status(active/suspended/ended) |
+| `Department` | [16] minimal: code UQ, nameFa, self-parent |
+| `StaffInvitation` (+`StaffInvitationRole`) | tokenHash UQ, status(pending/accepted/revoked/expired), expiresAt, invitedById, acceptedByUserId |
+| `VerificationToken` | kind(email_verify/phone_verify/password_reset), tokenHash UQ, single-use (consumedAt), idx(identifier,kind) |
+| `LoginHistory` | append-only: userId?, attemptedId, portal, success, reason, ip, userAgent; idx(userId,at), idx(attemptedId,at) |
+| `AuditLog` | [19] append-only: actorUserId?, roleSnapshot, action, entityType/entityId, beforeJson/afterJson, success, requestId, ip, userAgent; idx(entityType,entityId), idx(actorUserId,at), idx(action), idx(at) |
+| `Notification` | [17] in-app: userId, channel, titleFa/bodyFa, link, readAt; idx(userId,readAt) |
+
+**Seed (idempotent, `scripts/seed.ts`):** 107 permissions · 22 roles (17 office + 5 public
+per D-012) with full role-permission mappings from `RBAC_MATRIX.md` · 8 departments ·
+bootstrap SUPER_ADMIN (env: `NEC_BOOTSTRAP_ADMIN_*`) · demo staff team (6 accounts) + 1
+demo donor for role-aware verification (documented, removable).
+
+**Deviations from the logical catalog (recorded):** `User.mfaSecret` stored on `User` (not
+`Credential`) because MFA is an account property, not a password property; `UserRole.scopeId`
+uses `""` instead of NULL to keep the 4-column unique constraint effective in SQLite.

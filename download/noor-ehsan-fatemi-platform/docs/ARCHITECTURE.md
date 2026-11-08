@@ -1,7 +1,10 @@
 # ARCHITECTURE — Noor Ehsan Fatemi Charity Management System
 
-> **Status:** v0.2 (Stage 0 revised, 2026-11-09). Finalized in Stage 1; refined per stage
-> thereafter. Companions: `TECHNICAL_ASSESSMENT.md` (as-is evidence), `WEBSITE_ANALYSIS.md`
+> **Status:** v0.3 (Stage 1 implemented, 2026-11-09). The §2.1 layer map now exists as code:
+> `src/lib/auth|http|log|errors|jalali|money|config`, `src/modules/identity/*`,
+> `src/app/api/v1/**`, `src/app/office/**`, `src/app/(account)/**`; the edge pre-filter is
+> `src/proxy.ts` (Next 16 renamed middleware → proxy). D-003 fix live in `next.config.ts`.
+> Companions: `TECHNICAL_ASSESSMENT.md` (as-is evidence), `WEBSITE_ANALYSIS.md`
 > (product/brand reference), `BOUNDED_CONTEXTS.md` (domain decomposition — the module map
 > in §2.1 mirrors its 20 contexts), `DATA_MODEL.md` (data), `SECURITY_ARCHITECTURE.md`
 > (security), `UI_UX_ARCHITECTURE.md` (presentation), `NAVIGATION_AND_ROUTING.md` (routes),

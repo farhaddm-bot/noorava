@@ -1,11 +1,13 @@
 # RBAC MATRIX — Roles & Permissions (initial complete registry)
 
-> **Status:** Stage 0 (revised per owner's STAGE 0 prompt, 2026-11-09). Binding baseline;
-> new permissions added per stage must be appended here in the same stage (SPEC §6).
-> Enforcement model: **deny by default** — a route/API/service is accessible only when the
-> actor's role set carries the exact permission code; navigation visibility is cosmetic
-> only (SPEC §4). Seeding: permissions and role mappings are inserted by the Stage 2
-> migration (`DATA_MODEL.md` §8) and are data, not code.
+> **Status:** Stage 1 (implemented per owner's STAGE 1 prompt, 2026-11-09; originally
+> authored at Stage 0 revised). Binding baseline; new permissions added per stage must be
+> appended here in the same stage (SPEC §6). Enforcement model: **deny by default** — a
+> route/API/service is accessible only when the actor's role set carries the exact
+> permission code; navigation visibility is cosmetic only (SPEC §4). Seeding: permissions
+> and role mappings live in the database (seeded by `scripts/seed.ts`, idempotent) and are
+> data, not code. The registry shipped in Stage 1 with **107 permissions** and the owner's
+> **17 internal + 5 public roles** (D-012).
 
 ## 1. Principles
 
@@ -24,30 +26,47 @@
 
 ## 2. Role Catalog
 
-### Internal roles (office portal — `/office`)
+### Internal roles (office portal — `/office`) — owner STAGE 1 catalog, D-012
 
-| Code | Persian | Description |
+The owner's STAGE 1 prompt supersedes the Stage 0 ten-role catalog (the Stage 0
+`DEPT_MANAGER`/`FIN_OFFICER`/`INV_OFFICER`/`PR_EDITOR`/`HR_OFFICER` rows were split into the
+owner's finer-grained roles). Seeded mappings follow the Stage 0 matrices with the
+correspondences shown.
+
+| Code | Persian | Seeded from matrix | Notes |
+|---|---|---|---|
+| `SUPER_ADMIN` | مدیر ارشد سیستم | SADMIN column | Users/roles/settings owner; not a business operator. |
+| `CEO` | مدیرعامل | CEO column | Final approvals, global read, content/campaign publish. |
+| `OPERATIONS_MANAGER` | مدیر عملیات | DEPT_MANAGER | Department-scoped operations + approvals. |
+| `FINANCE_MANAGER` | مدیر مالی | FIN_OFFICER + | + `order.refund.approve`, `sponsorship.manage`, `installment.manage`. |
+| `FINANCE_OFFICER` | مسئول مالی | FIN_OFFICER | Records money, reconciles, issues receipts; no refund approval. |
+| `SOCIAL_WORK_MANAGER` | مدیر امور مددکاری | DEPT_MANAGER (welfare) | L1 case approvals, assignment, program management. |
+| `SOCIAL_WORKER` | مددکار اجتماعی | SOCIAL_WORKER | Intake/assessment/`assistance.propose` (همراه نور terminology in UI). |
+| `EMPOWERMENT_MANAGER` | مدیر توانمندسازی | DEPT_MANAGER (empowerment) + producer.manage | Programs, enrollment, producers. |
+| `STORE_MANAGER` | مدیر فروشگاه | STORE_MGR | Catalog + orders + shipments + returns + store inventory ops. |
+| `PRODUCT_MANAGER` | مدیر محصول | STORE_MGR ⊂ catalog | Catalog/categories/producers; **no** `product.publish` (SoD keeps publish with CEO). |
+| `INVENTORY_MANAGER` | مدیر انبار | INV_OFFICER | Warehouses, movements, stocktakes, production batches. |
+| `ORDER_FULFILLMENT_OFFICER` | مسئول انجام سفارش | STORE_MGR ⊂ fulfillment | Shipments + returns + order views. |
+| `HR_MANAGER` | مدیر منابع انسانی | HR_OFFICER | Departments, employees, `staff.membership.manage`. |
+| `COMMUNICATION_MANAGER` | مدیر ارتباطات | PR_EDITOR | Content, announcements, contact inbox, campaigns, moderation. |
+| `CONTENT_MANAGER` | مدیر محتوا | PR_EDITOR ⊂ content | Content pages, FAQ, media only. |
+| `AUDITOR` | بازرس | AUDITOR | **Read-only everywhere** (§1.4 wins over §3.14: `retention.manage`/`datarequest.manage` are granted only to SUPER_ADMIN until their modules ship — matrix rows corrected). |
+| `REPORT_VIEWER` | مشاهده‌گر گزارش‌ها | — (new) | `report.view` only. |
+
+### Public roles (public portal — `/login`, `/account`) — owner STAGE 1 catalog, D-012
+
+| Code | Persian | Seeded capabilities (family `public`) |
 |---|---|---|
-| `SUPER_ADMIN` | مدیر ارشد سیستم | Platform owner-role; manages users, roles, settings. Not a business operator. |
-| `CEO` | مدیرعامل | Highest business authority; final approvals, global read. |
-| `DEPT_MANAGER` | مدیر بخش | Runs one department (welfare, finance ops, store, …); scoped approvals. |
-| `SOCIAL_WORKER` | مددکار اجتماعی | Case work: intake, assessment, assistance proposals (uses همراه نور terminology in UI). |
-| `FIN_OFFICER` | مسئول مالی | Records/verifies money, reconciliations, expense creation, receipts. |
-| `STORE_MANAGER` | مدیر فروشگاه | Catalog, orders, shipments, store operations. |
-| `INV_OFFICER` | مسئول انبار | Warehouses, movements, stocktakes, production support. |
-| `AUDITOR` | بازرس | Global read-only + audit queries; oversight & compliance. |
-| `PR_EDITOR` | مسئول روابط عمومی | Content, announcements, campaigns copy, review moderation, contact inbox. |
-| `HR_OFFICER` | مسئول منابع انسانی | Departments, positions, employees, employment history. |
+| `DONOR` | خیر | `account.own.view`, `donation.own.view`, `order.own.view`, `helprequest.own.view`, `review.create`, `recurring.own.manage` |
+| `CUSTOMER` | مشتری | `account.own.view`, `order.own.view`, `helprequest.own.view`, `review.create` |
+| `BENEFICIARY` | همراه نور | `account.own.view`, `case.own.view`, `helprequest.own.view` |
+| `CORPORATE_SPONSOR` | حامی سازمانی | `account.own.view`, `sponsorship.own.view` |
+| `CORPORATE_REPRESENTATIVE` | نماینده حامی سازمانی | `account.own.view`, `sponsorship.own.view` |
 
-### Public roles (public portal — `/login`, `/account`)
-
-| Code | Persian | Description |
-|---|---|---|
-| `GUEST` | بازدیدکننده | Unauthenticated visitor. |
-| `DONOR` | خیر | Registered donor account (individual). |
-| `CUSTOMER` | مشتری | Shop customer (may coincide with DONOR on one identity). |
-| `BENEFICIARY_PORTAL` | همراه نور | Beneficiary self-service account (own case status, assistance schedule). |
-| `SPONSOR_REP` | نماینده حامی سازمانی | Representative of a CorporateSponsor; sees own organization's sponsorships. |
+`GUEST` (unauthenticated visitor) needs no role row — capabilities are public routes.
+Portal isolation (§2 note) is enforced in the session layer: role resolution filters by
+`role.portal == session.portal`, so a public session can never satisfy an office permission
+and vice versa — regression-tested in `scripts/stage1_verify.mjs` §3.
 
 Roles attach to `User`; public roles and internal roles never share a session boundary.
 An internal employee may also hold public roles (e.g. buys from the shop) but in a

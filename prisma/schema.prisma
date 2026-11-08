@@ -1,8 +1,10 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+// ============================================================================
+// Noor Ehsan Fatemi Charity Management System — Prisma schema
+// M001: Identity, Dual-Portal Sessions, RBAC, Staff, Invitations, Audit,
+//       Notifications, Login History, Verification tokens (Stage 1 scope).
+// Conventions (DATA_MODEL.md §1): cuid PKs, UTC timestamps, soft delete via
+// deletedAt, enum-like fields are validated strings, integer Toman for money.
+// ============================================================================
 
 generator client {
   provider = "prisma-client-js"
@@ -13,20 +15,299 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+// ---------------------------------------------------------------------------
+// [2] People & Relationships — single source of natural-person attributes
+// ---------------------------------------------------------------------------
+model Person {
+  id         String    @id @default(cuid())
+  firstName  String
+  lastName   String
+  nationalId String?   @unique // P3 — never in URLs, logs, or public payloads
+  phone      String?   @unique
+  email      String?
+  address    String? // P2
+  dedupKey   String    @unique
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  users      User[]
+
+  @@index([lastName, firstName])
 }
 
-model Post {
-  id        String   @id @default(cuid())
-  title     String
-  content   String?
-  published Boolean  @default(false)
-  authorId  String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+// ---------------------------------------------------------------------------
+// [1] IAM — User account (identity != credentials != membership != roles)
+// ---------------------------------------------------------------------------
+model User {
+  id            String    @id @default(cuid())
+  personId      String?   @unique
+  email         String?   @unique
+  phone         String?   @unique
+  displayNameFa String
+  status        String    @default("active") // active | locked | disabled
+  mfaEnabled    Boolean   @default(false)
+  mfaSecret     String? // base32 TOTP secret — never logged, never exported
+  mfaConfirmedAt DateTime?
+  lastLoginAt   DateTime?
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  person             Person?              @relation(fields: [personId], references: [id])
+  credential         Credential?
+  sessions           Session[]
+  userRoles          UserRole[]
+  staffMembership    StaffMembership?
+  loginHistory       LoginHistory[]
+  notifications      Notification[]
+  verificationTokens VerificationToken[]
+  auditEvents        AuditLog[]           @relation("AuditActor")
+  invitationsAccepted StaffInvitation[]   @relation("InvitationAcceptee")
+  rolesAssigned      UserRole[]           @relation("RoleAssigner")
+  invitationsCreated StaffInvitation[]    @relation("InvitationCreator")
+  notificationsSent  Notification[]       @relation("NotificationCreator")
+
+  @@index([status])
+  @@index([phone])
+}
+
+model Credential {
+  id                 String    @id @default(cuid())
+  userId             String    @unique
+  passwordHash       String // argon2id
+  algo               String    @default("argon2id")
+  failedAttempts     Int       @default(0)
+  lockedUntil        DateTime?
+  mustChangePassword Boolean   @default(false)
+  lastChangedAt      DateTime  @default(now())
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  user               User      @relation(fields: [userId], references: [id])
+}
+
+model Session {
+  id                String    @id @default(cuid())
+  userId            String
+  portal            String // public | office
+  tokenHash         String    @unique // sha256 of the opaque 256-bit token
+  ip                String
+  userAgent         String
+  createdIp         String
+  lastSeenAt        DateTime  @default(now())
+  idleExpiresAt     DateTime
+  absoluteExpiresAt DateTime
+  revokedAt         DateTime?
+  revokedReason     String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  user              User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, portal])
+  @@index([idleExpiresAt])
+  @@index([absoluteExpiresAt])
+}
+
+// RBAC: roles, granular permissions, mappings, user assignments with scope
+model Role {
+  id           String    @id @default(cuid())
+  code         String    @unique // SUPER_ADMIN, DONOR, ...
+  nameFa       String
+  descriptionFa String?
+  portal       String // office | public
+  isSystem     Boolean   @default(true)
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  permissions  RolePermission[]
+  userRoles    UserRole[]
+  invitationRoles StaffInvitationRole[]
+}
+
+model Permission {
+  id           String    @id @default(cuid())
+  code         String    @unique // e.g. beneficiary.view
+  family       String // iam | beneficiary | case | donation | finance | public | ...
+  descriptionEn String
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  rolePermissions RolePermission[]
+
+  @@index([family])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  id          String    @id @default(cuid())
+  userId      String
+  roleId      String
+  scopeType   String    @default("global") // global | department | assigned | own
+  scopeId     String    @default("") // department id when scopeType=department
+  validFrom   DateTime  @default(now())
+  validTo     DateTime?
+  assignedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  user        User      @relation(fields: [userId], references: [id])
+  role        Role      @relation(fields: [roleId], references: [id])
+  assignedBy  User?     @relation("RoleAssigner", fields: [assignedById], references: [id])
+
+  @@unique([userId, roleId, scopeType, scopeId])
+  @@index([userId])
+  @@index([roleId])
+}
+
+// Internal organizational membership — gatekeeper of the /office portal
+model StaffMembership {
+  id           String    @id @default(cuid())
+  userId       String    @unique
+  employeeNo   String    @unique
+  departmentId String?
+  status       String    @default("active") // active | suspended | ended
+  joinedAt     DateTime  @default(now())
+  endedAt      DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  user         User       @relation(fields: [userId], references: [id])
+  department   Department? @relation(fields: [departmentId], references: [id])
+
+  @@index([departmentId])
+  @@index([status])
+}
+
+model Department {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  nameFa    String
+  parentId  String?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  parent    Department?  @relation("DeptTree", fields: [parentId], references: [id])
+  children  Department[] @relation("DeptTree")
+  memberships StaffMembership[]
+  invitations StaffInvitation[]
+
+  @@index([parentId])
+}
+
+// Internal employee invitation (secure single-use token flow)
+model StaffInvitation {
+  id               String    @id @default(cuid())
+  email            String
+  phone            String?
+  displayNameFa    String
+  departmentId     String?
+  tokenHash        String    @unique
+  status           String    @default("pending") // pending | accepted | revoked | expired
+  expiresAt        DateTime
+  invitedById      String
+  acceptedAt       DateTime?
+  acceptedByUserId String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  invitedBy        User      @relation("InvitationCreator", fields: [invitedById], references: [id])
+  acceptedBy       User?     @relation("InvitationAcceptee", fields: [acceptedByUserId], references: [id])
+  department       Department? @relation(fields: [departmentId], references: [id])
+  roles            StaffInvitationRole[]
+
+  @@index([email])
+  @@index([status])
+}
+
+model StaffInvitationRole {
+  invitationId String
+  roleId       String
+  invitation   StaffInvitation @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  role         Role            @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([invitationId, roleId])
+}
+
+// One-time tokens: email verification, phone verification, password reset
+model VerificationToken {
+  id         String    @id @default(cuid())
+  userId     String?
+  identifier String // email or phone the token applies to
+  kind       String // email_verify | phone_verify | password_reset
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+  user       User?     @relation(fields: [userId], references: [id])
+
+  @@index([identifier, kind])
+  @@index([expiresAt])
+}
+
+// Append-only login history (brute-force visibility + device/session audit)
+model LoginHistory {
+  id          String   @id @default(cuid())
+  userId      String?
+  attemptedId String // email or phone as typed
+  portal      String // public | office
+  success     Boolean
+  reason      String? // ok | bad_credentials | locked | disabled | no_membership | mfa_failed | ...
+  ip          String
+  userAgent   String
+  createdAt   DateTime @default(now())
+  user        User?    @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([attemptedId, createdAt])
+  @@index([createdAt])
+}
+
+// [19] Audit & Compliance — append-only; nobody may edit or delete rows
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorUserId  String?
+  roleSnapshot String? // comma-joined role codes at action time
+  action       String // e.g. auth.login.success, user.role.assigned
+  entityType   String
+  entityId     String?
+  beforeJson   String?
+  afterJson    String?
+  success      Boolean  @default(true)
+  requestId    String?
+  ip           String?
+  userAgent    String?
+  at           DateTime @default(now())
+  actor        User?    @relation("AuditActor", fields: [actorUserId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([actorUserId, at])
+  @@index([at])
+  @@index([action])
+}
+
+// [17] Notifications (in-app for Stage 1)
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  channel   String    @default("in_app") // in_app | email | sms
+  titleFa   String
+  bodyFa    String
+  entityType String?
+  entityId  String?
+  link      String?
+  readAt    DateTime?
+  sentAt    DateTime  @default(now())
+  createdById String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  user      User      @relation(fields: [userId], references: [id])
+  createdBy User?     @relation("NotificationCreator", fields: [createdById], references: [id])
+
+  @@index([userId, readAt])
+  @@index([userId, sentAt])
 }

@@ -1,9 +1,17 @@
 # NAVIGATION & ROUTING SPECIFICATION
 
-> **Status:** Stage 0 (revised per owner's STAGE 0 prompt, 2026-11-09). Defines every
+> **Status:** Stage 1 (implemented per owner's STAGE 0→1 prompts, 2026-11-09). Defines every
 > route of both portals, guards, sidebar structure, breadcrumbs, and URL conventions.
-> App Router route groups per `ARCHITECTURE.md` §2.1. UI labels are Persian (product
+> App Router route groups per `ARCHITECTURE.md` §2.1; the fast pre-filter lives in
+> `src/proxy.ts` (Next 16 renamed middleware → proxy). UI labels are Persian (product
 > language); routes are English (engineering language) — per `DOMAIN_GLOSSARY.md` §2.
+> Shipped in Stage 1: `/login`, `/register`, `/forgot-password`, `/reset-password`,
+> `/verify-email`, `/account{,/profile,/security,/notifications}`, `/403`,
+> `/office/login`, `/office/invite/accept`, `/office`, `/office/users{,/new,/[id]}`,
+> `/office/roles`, `/office/invitations`, `/office/audit`, `/office/notifications`,
+> `/office/profile`, `/office/security`, `/office/{403,404}`. The remaining §3 rows are the
+> locked plan for Stages 3–10 (sidebar shows them disabled with a stage chip for
+> permission-holders).
 
 ## 1. URL Conventions
 

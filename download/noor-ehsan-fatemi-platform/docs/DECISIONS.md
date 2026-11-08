@@ -191,3 +191,78 @@ the existing documents instead of authoring from scratch.
 same stage and recorded here. The original Stage 0 report (2026-11-08) remains valid for
 the inspection facts; the 2026-11-09 addendum in TECHNICAL_ASSESSMENT records
 re-verification.
+
+---
+
+## D-011 — Owner's STAGE 1 merges ROADMAP stages 1+2
+
+**Date:** 2026-11-09 (Stage 1) · **Status:** Accepted
+
+**Context:** `ROADMAP.md` split the foundation (brand system, D-003 fix, libs) and the
+security backbone (identity/auth/RBAC) into Stage 1 and Stage 2. The owner's STAGE 1 prompt
+covers both in one stage: identity model, dual-portal auth, RBAC engine, admin shell,
+role-aware dashboards, user administration, audit logging, tests.
+
+**Decision:** Execute the owner's STAGE 1 as ROADMAP S1+S2 combined. The remaining roadmap
+stages (3–11) keep their numbering; the foundation tasks of S1 (D-003 fix, RTL shell,
+Jalali/money/config libs, lint baseline) and all S2 tasks shipped together.
+
+**Consequences:** Stage numbering in `DEVELOPMENT_PROGRESS.md` follows the owner's prompts;
+the roadmap table is re-labeled per stage report.
+
+---
+
+## D-012 — Role catalog expanded to the owner's 17 internal + 5 public roles
+
+**Date:** 2026-11-09 (Stage 1) · **Status:** Accepted
+
+**Context:** Stage 0 seeded the matrix with 10 internal roles; the owner's STAGE 1 prompt
+lists 17 internal + 5 public roles and requires roles to be configurable.
+
+**Decision:** Seed the owner's catalog exactly (`RBAC_MATRIX.md` §2). Mapping: the five
+Stage 0 compound roles split into the owner's finer-grained ones (e.g. `FIN_OFFICER` →
+`FINANCE_MANAGER` + `FINANCE_OFFICER`; `PR_EDITOR` → `COMMUNICATION_MANAGER` +
+`CONTENT_MANAGER`); `PRODUCT_MANAGER` intentionally does **not** get `product.publish`
+(separation of duties keeps publish with CEO); `REPORT_VIEWER` is new (`report.view` only).
+`BENEFICIARY_PORTAL`/`SPONSOR_REP` renamed `BENEFICIARY`/`CORPORATE_REPRESENTATIVE` and
+`CORPORATE_SPONSOR` added. Roles and mappings are DB data — configurable without deploys.
+
+**Consequences:** `RBAC_MATRIX.md` §2 rewritten; SoD pairs unchanged; seeded registry = 107
+permissions / 22 roles.
+
+---
+
+## D-013 — Authentication stack: custom DB-backed sessions (not next-auth v4)
+
+**Date:** 2026-11-09 (Stage 1) · **Status:** Accepted (resolves the D-005 evaluation)
+
+**Context:** D-005 kept next-auth v4 vs a custom session layer open pending evidence
+against SPEC §4 acceptance tests: portal isolation, staff-membership gating, independent
+revocation, per-session device visibility, audit integration, and the API envelope.
+
+**Decision:** Custom implementation in `src/lib/auth/*`: argon2id credentials, opaque
+256-bit tokens (only sha256 stored), portal-scoped cookies `nec_pub`/`nec_office` with
+independent idle/absolute lifetimes, DB rows as the single session truth, TOTP MFA
+(RFC 6238) hand-rolled with RFC-vector tests, double-submit CSRF, per-IP + per-identity
+rate limits, per-account lockout with exponential backoff. next-auth v4 was not used: its
+JWT/adapter model does not map to per-portal cookies + StaffMembership gating without
+fighting the framework.
+
+**Consequences:** `next-auth` remains an unused dependency (removal candidate at the next
+dependency audit); all auth code is ours and fully tested.
+
+---
+
+## D-014 — Every permission denial is audited (reads included)
+
+**Date:** 2026-11-09 (Stage 1) · **Status:** Accepted
+
+**Context:** Stage 0 wording audited denials of *mutating* permission checks only. The
+owner's STAGE 1 test list includes "unauthorized API calls → audit records".
+
+**Decision:** `requirePermissionApi()` writes an `access.denied` AuditLog row (actor, role
+snapshot, permission code, requestId, IP, UA) before raising 403 — regardless of method.
+Load testing the audit table's write volume belongs to Stage 11 hardening.
+
+**Consequences:** Audit queries filter on `action=access.denied`; the admin audit page
+surfaces them by default. Volume is bounded (denials are anomalous by design).

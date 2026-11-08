@@ -1,9 +1,18 @@
 # SECURITY ARCHITECTURE
 
-> **Status:** Stage 0 (revised per owner's STAGE 0 prompt, 2026-11-09). Implements SPEC §9
-> (security & privacy) as concrete mechanisms. Cross-refs: `RBAC_MATRIX.md` (who may do
-> what), `DATA_MODEL.md` §4 (data classification), `API_SPECIFICATION.md` (transport
-> contract), `TECHNICAL_ASSESSMENT.md` §8 (known risks).
+> **Status:** Stage 1 (implemented per owner's STAGE 1 prompt, 2026-11-09). Implements SPEC §9
+> (security & privacy) as concrete mechanisms — §2 AuthN, §3 AuthZ, the CSRF/rate-limit/
+> lockout columns of §4, §7 headers, §8 logging/audit are **live code** now
+> (`src/lib/auth/*`, `src/lib/http.ts`, `src/proxy.ts`, `next.config.ts` headers);
+> uploads (§6) arrive with Stage 3 documents, payments (§9) with Stage 6.
+> Cross-refs: `RBAC_MATRIX.md` (who may do what), `DATA_MODEL.md` §4 (data classification),
+> `API_SPECIFICATION.md` (transport contract), `TECHNICAL_ASSESSMENT.md` §8 (known risks).
+> Implementation deltas vs Stage 0 wording: password hashing = argon2id m=19 MiB t=2 p=1
+> (as designed); rate limits are config-tunable (`NEC_RL_*`, defaults auth 30/min per IP +
+> 10/min per identity, mutating 60, reads 240) — per-identity + per-account lockout carry
+> the brute-force burden for shared office NAT; MFA = RFC 6238 TOTP (SHA-1/6-digit/30s),
+> verified against RFC test vectors; email/SMS verification tokens are single-use with
+> console transport until a provider is chosen (OD-04/OD-05).
 
 ## 1. Threat Model (summary)
 

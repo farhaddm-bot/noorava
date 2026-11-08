@@ -1,8 +1,10 @@
 # IMPLEMENTATION ROADMAP — Noor Ehsan Fatemi Charity Management System
 
-> Stage 0 (assessment) is complete — see `TECHNICAL_ASSESSMENT.md`. Stages below are executed
-> strictly one at a time, each triggered by the owner's stage prompt, each ending with a
-> completion report in `DEVELOPMENT_PROGRESS.md`. Scope changes require a `DECISIONS.md` entry.
+> Stage 0 (assessment + design baseline) and Stage 1 (owner's combined S1+S2: core platform,
+> authentication, RBAC, admin shell) are complete — see `DEVELOPMENT_PROGRESS.md`. Stages
+> below are executed strictly one at a time, each triggered by the owner's stage prompt,
+> each ending with a completion report in `DEVELOPMENT_PROGRESS.md`. Scope changes require
+> a `DECISIONS.md` entry (D-011 merged the original S1+S2 into the owner's STAGE 1).
 
 ## 0. Stage Protocols (binding for every stage)
 

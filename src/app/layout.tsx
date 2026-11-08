@@ -1,38 +1,37 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+/**
+ * D-006: Persian/RTL productization — local Vazirmatn woff2 (no Google fonts,
+ * no external requests), lang=fa, dir=rtl. The public website mirror at `/`
+ * is a static file and bypasses this layout entirely.
+ */
+const vazirmatn = localFont({
+  src: [
+    { path: "../assets/fonts/Vazirmatn_Regular-s.p.c2ca23de.woff2", weight: "400", style: "normal" },
+    { path: "../assets/fonts/Vazirmatn_Medium-s.p.b4f84bf0.woff2", weight: "500", style: "normal" },
+    { path: "../assets/fonts/Vazirmatn_Bold-s.p.af83fa93.woff2", weight: "700", style: "normal" },
+    { path: "../assets/fonts/Vazirmatn_ExtraBold-s.p.5beed80d.woff2", weight: "800", style: "normal" },
+  ],
+  variable: "--font-vazirmatn",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Z.ai Code Scaffold - AI-Powered Development",
-  description: "Modern Next.js scaffold optimized for AI-powered development with Z.ai. Built with TypeScript, Tailwind CSS, and shadcn/ui.",
-  keywords: ["Z.ai", "Next.js", "TypeScript", "Tailwind CSS", "shadcn/ui", "AI development", "React"],
-  authors: [{ name: "Z.ai Team" }],
-  icons: {
-    icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
+  title: {
+    default: "موسسه خیریه نور احسان فاطمی",
+    template: "%s | خیریه نور احسان فاطمی",
   },
-  openGraph: {
-    title: "Z.ai Code Scaffold",
-    description: "AI-powered development with modern React stack",
-    url: "https://chat.z.ai",
-    siteName: "Z.ai",
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Z.ai Code Scaffold",
-    description: "AI-powered development with modern React stack",
-  },
+  description:
+    "پلتفرم مدیریت و عملیات موسسه خیریه نور احسان فاطمی — پرتال عمومی و پنل سازمانی",
+  icons: { icon: "/logo.svg" },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({
@@ -41,10 +40,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
-      >
+    <html lang="fa" dir="rtl" suppressHydrationWarning>
+      <body className={`${vazirmatn.variable} antialiased bg-background text-foreground`}>
         {children}
         <Toaster />
       </body>

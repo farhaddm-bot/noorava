@@ -5,6 +5,92 @@
 
 ---
 
+## Stage 1 — Core Platform, Authentication, RBAC and Admin Shell ✅ COMPLETE
+
+**Date:** 2026-11-09 · **Per:** owner's STAGE 1 prompt (ROADMAP S1+S2 merged, D-011)
+
+### What was shipped
+
+1. **Foundation (ROADMAP S1):** D-003 landmine fixed — `/_next/static` wildcard replaced by
+   an explicit frozen 14-file mirror asset list (`next.config.ts`); regression probe
+   (`scripts/check_mirror_assets.mjs`) proves both the mirror and the app's own chunks
+   resolve. Root layout: `lang=fa dir=rtl`, local Vazirmatn (4 weights), brand tokens
+   (teal `#0f766e` / amber `#92400e`), security headers (CSP, nosniff, DENY,
+   Permissions-Policy). Infra libs: config, structured logger with PII scrubbers, typed
+   error hierarchy + API envelope, Jalali calendar (tested against Nowruz anchors),
+   integer-Toman money, request correlation. ESLint scope fixed (bundled artifacts ignored).
+2. **Identity model (SPEC §4–5):** `Person`, `User`, `Credential`, `Session`, `Role`,
+   `Permission`, `RolePermission`, `UserRole` (scope + validity window),
+   `StaffMembership`, `Department`, `StaffInvitation`, `VerificationToken`, `LoginHistory`,
+   `AuditLog`, `Notification` — migration `m001_identity_rbac_core` + idempotent seed
+   (107 permissions, 17+5 roles per D-012, 8 departments, bootstrap SUPER_ADMIN, demo team).
+3. **Dual-portal authentication:** `/login` + `/register` (+ password reset, email
+   verification, MFA enrollment) for the public portal; `/office/login` gated by an active
+   `StaffMembership`; portal-scoped cookies with independent lifetimes; lockout
+   (5 fails → 15 min, exponential); per-IP + per-identity rate limits; double-submit CSRF on
+   every non-GET; optional TOTP MFA (RFC 6238, RFC-vector-tested); login history +
+   device/session visibility + self-revocation; secure one-time invitation flow for staff.
+4. **RBAC engine:** deny-by-default `requirePermission()` for every API route and page;
+   role resolution is portal-scoped (public permissions can never satisfy office checks and
+   vice versa); scopes (`global/department/assigned/own`) modeled on `UserRole`; effective
+   permissions inspectable per user; SoD hooks per `RBAC_MATRIX.md` §6; last-active-
+   SUPER_ADMIN protected from deactivation/suspension/role revocation.
+5. **Admin shell:** RTL sidebar (264 px) with the owner's 14 navigation groups
+   (permission-filtered; future modules shown disabled with stage chips), topbar with
+   breadcrumbs, ⌘K global search (permission-scoped), notification center (unread count +
+   mark-all-read), user menu, mobile off-canvas drawer, office 403/404 pages.
+6. **Role-aware dashboards (real data only):** per-role widget sets (SADMIN/CEO/Finance/
+   SocialWork/Store/Auditor) built from live aggregates — users by status, active sessions,
+   lockouts 24 h, audit events, pending invitations, welfare staff — with module-status
+   cards for domains that ship in Stages 3–10 (honest "pending", never fake numbers).
+7. **User administration:** create staff users, invite (link shown once), activate/
+   suspend/deactivate, assign/revoke roles with scope, department assignment, permission
+   inspection, sessions + login history per user, office-role revocation kills office
+   sessions immediately.
+8. **Audit logging:** append-only `AuditLog` — actor, action, entity, before/after
+   (scrubbed), requestId, IP, UA, success/failure; auth events + user-admin mutations +
+   **every permission denial** (`access.denied`, D-014); audit viewer with filters; nobody
+   can edit/delete rows (no code path exists).
+9. **API v1:** 27 endpoints under `/api/v1` per `API_SPECIFICATION.md` §6.1 — envelopes,
+   validation (zod strict, Persian-digit normalization), pagination/sort/filter on lists.
+
+### Verification
+
+| Item | Result |
+|---|---|
+| Unit tests (`bun test`) | **18/18 pass** — argon2, TOTP RFC vectors, lockout math, scrubbers, Jalali, money, RBAC helpers |
+| Integration (`scripts/stage1_verify.mjs`) | **51/51 pass** — portal isolation, unauthorized routes/APIs, CSRF, permission boundaries + denial audit, multi-role identities, role changes, lockout, deactivation, session revocation/expiry, password-change revocation, registration/verification/reset, audit records, MFA challenge |
+| Lint | `eslint .` — **0 errors, 0 warnings** |
+| Migrations | `prisma migrate dev` on a fresh DB; seeds idempotent (re-run safe) |
+| Browser (Agent Browser) | office login → dashboard → users → mobile drawer; public login → account → security; RTL/Persian rendering confirmed; no console/runtime errors in `dev.log` after fixes |
+| Live-site regression | `GET /` mirror 200 (assets frozen); production site probe 200 |
+| D-003 probe | `check_mirror_assets.mjs`: all frozen assets + own chunks PASS |
+
+### Deliverables
+
+Code (routes, modules, libs, UI), migration + seed, `docs/` updates (DATA_MODEL §9,
+RBAC_MATRIX §2, API_SPECIFICATION §6.1, NAVIGATION_AND_ROUTING, SECURITY_ARCHITECTURE,
+DECISIONS D-011…D-014, this report), synced to `download/noor-ehsan-fatemi-platform/`.
+
+### Known limitations (explicit, non-blocking)
+
+- Rate limiter and lockout counters are per-process memory (single-node by design; shared
+  store = Stage 11 scale-out path, R-09). Integration probes rate-limit themselves and
+  retry on 429.
+- Email/SMS transports are console-mode until a provider is chosen (OD-04/OD-05) —
+  verification/invite tokens surface to trusted surfaces (admin/returns) in that mode.
+- Demo staff accounts (6 + donor) are seeded for verification and documented; removable
+  via the user admin before go-live.
+- Role-permission *editing* UI (`role.manage`) reads today; inline editing deferred to the
+  settings stage — roles are DB data and editable via seed migrations meanwhile.
+
+### Next stage
+
+**Stage 2 per owner's prompts** — beneficiaries (همراهان نور) & support cases per ROADMAP S3
+(or whatever the owner's STAGE 2 prompt defines). Stage 1 implementation is frozen until then.
+
+---
+
 ## Stage 0 (revised) — Full Design Baseline ✅ COMPLETE
 
 **Date:** 2026-11-09 · **Per:** owner's formal STAGE 0 prompt (discovery & architecture

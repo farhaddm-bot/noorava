@@ -1,0 +1,160 @@
+/**
+ * Dashboard statistics service (Stage 1) — REAL aggregates only.
+ * Every number comes from a live DB query. Domains that ship in later stages
+ * are reported as module status (real zero/pending state), never fake figures.
+ */
+import { db } from "@/lib/db";
+import type { Actor } from "@/lib/auth/rbac";
+
+export interface StatCard {
+  key: string;
+  labelFa: string;
+  value: number;
+  hintFa?: string;
+  status: "live" | "pending";
+  link?: string;
+}
+
+async function countUsersByStatus() {
+  const [active, locked, disabled] = await Promise.all([
+    db.user.count({ where: { status: "active", deletedAt: null } }),
+    db.user.count({ where: { status: "locked", deletedAt: null } }),
+    db.user.count({ where: { status: "disabled", deletedAt: null } }),
+  ]);
+  return { active, locked, disabled, total: active + locked + disabled };
+}
+
+async function securitySignals() {
+  const since = new Date(Date.now() - 24 * 3600_000);
+  const [failedLogins24h, lockouts24h, activeSessions, pendingInvitations] = await Promise.all([
+    db.loginHistory.count({ where: { success: false, createdAt: { gte: since } } }),
+    db.loginHistory.count({ where: { success: false, reason: { in: ["locked", "locked_out_now"] }, createdAt: { gte: since } } }),
+    db.session.count({ where: { revokedAt: null, idleExpiresAt: { gt: new Date() }, absoluteExpiresAt: { gt: new Date() } } }),
+    db.staffInvitation.count({ where: { status: "pending", expiresAt: { gt: new Date() } } }),
+  ]);
+  return { failedLogins24h, lockouts24h, activeSessions, pendingInvitations };
+}
+
+async function auditSignals() {
+  const since = new Date(Date.now() - 7 * 86_400_000);
+  const [events7d, denied7d, today] = await Promise.all([
+    db.auditLog.count({ where: { at: { gte: since } } }),
+    db.auditLog.count({ where: { at: { gte: since }, success: false } }),
+    db.auditLog.count({ where: { at: { gte: new Date(new Date().setUTCHours(0, 0, 0, 0)) } } }),
+  ]);
+  return { events7d, denied7d, today };
+}
+
+function pending(key: string, labelFa: string, stageFa: string): StatCard {
+  return { key, labelFa, value: 0, status: "pending", hintFa: `ماژول در ${stageFa} فعال می‌شود` };
+}
+
+/** Role-aware dashboard payload. Caller must hold an office session. */
+export async function getDashboardStats(actor: Actor) {
+  const codes = actor.roles.map((r) => r.code);
+  const isSuper = codes.includes("SUPER_ADMIN");
+  const isCeo = codes.includes("CEO");
+  const isFinMgr = codes.includes("FINANCE_MANAGER") || codes.includes("FINANCE_OFFICER");
+  const isSwMgr = codes.includes("SOCIAL_WORK_MANAGER");
+  const isStore = codes.includes("STORE_MANAGER");
+  const isAuditor = codes.includes("AUDITOR");
+  const isHr = codes.includes("HR_MANAGER");
+
+  const [users, security, auditS, staff, depts, myUnread] = await Promise.all([
+    countUsersByStatus(),
+    securitySignals(),
+    auditSignals(),
+    db.staffMembership.count({ where: { status: "active", deletedAt: null, user: { status: "active", deletedAt: null } } }),
+    db.department.count({ where: { deletedAt: null } }),
+    db.notification.count({ where: { userId: actor.userId, readAt: null } }),
+  ]);
+
+  const cards: StatCard[] = [];
+  const recentAudit = await db.auditLog.findMany({
+    orderBy: { at: "desc" },
+    take: 8,
+    include: { actor: { select: { displayNameFa: true } } },
+  });
+
+  if (isSuper || isCeo || isHr) {
+    cards.push(
+      { key: "users_active", labelFa: "کاربران فعال", value: users.active, status: "live", link: "/office/users" },
+      { key: "staff_active", labelFa: "کارکنان دارای عضویت فعال", value: staff, status: "live", link: "/office/users" },
+      { key: "departments", labelFa: "واحدهای سازمانی", value: depts, status: "live" },
+      { key: "pending_invites", labelFa: "دعوت‌نامه‌های در انتظار", value: security.pendingInvitations, status: "live", link: "/office/invitations" },
+    );
+  }
+  if (isSuper) {
+    cards.push(
+      { key: "sessions_active", labelFa: "نشست‌های فعال (هر دو پرتال)", value: security.activeSessions, status: "live" },
+      { key: "users_locked", labelFa: "حساب‌های قفل/غیرفعال", value: users.locked + users.disabled, status: "live", link: "/office/users?status=locked" },
+      { key: "failed_logins", labelFa: "ورودهای ناموفق ۲۴ ساعت", value: security.failedLogins24h, status: "live" },
+      { key: "audit_today", labelFa: "رویدادهای حسابرسی امروز", value: auditS.today, status: "live", link: "/office/audit" },
+    );
+  }
+  if (isFinMgr) {
+    cards.push(
+      pending("donations", "کمک‌های مالی ثبت‌شده", "مرحله ۴"),
+      pending("reconciliations", "مغایرت‌گیری‌های در انتظار", "مرحله ۴"),
+      { key: "audit_7d", labelFa: "رویدادهای حسابرسی ۷ روز", value: auditS.events7d, status: "live", link: "/office/audit" },
+      pending("ledger", "گردش‌های دفتر مالی", "مرحله ۴"),
+    );
+  }
+  if (isSwMgr || codes.includes("SOCIAL_WORKER")) {
+    cards.push(
+      pending("active_cases", "پرونده‌های حمایتی فعال", "مرحله ۳"),
+      pending("assessments", "ارزیابی‌های در انتظار", "مرحله ۳"),
+      { key: "welfare_staff", labelFa: "مددکاران فعال", value: await db.staffMembership.count({ where: { status: "active", deletedAt: null, department: { code: "WELFARE" } } }), status: "live" },
+      pending("help_requests", "درخواست‌های کمک جدید", "مرحله ۷"),
+    );
+  }
+  if (isStore) {
+    cards.push(
+      pending("orders", "سفارش‌های جدید", "مرحله ۶"),
+      pending("revenue", "درآمد فروشگاه", "مرحله ۶"),
+      pending("low_stock", "کالاهای کم‌موجودی", "مرحله ۵"),
+      pending("products", "محصولات منتشرشده", "مرحله ۵"),
+    );
+  }
+  if (isAuditor) {
+    cards.push(
+      { key: "audit_events", labelFa: "رویدادهای حسابرسی ۷ روز", value: auditS.events7d, status: "live", link: "/office/audit" },
+      { key: "audit_denied", labelFa: "دسترسی‌های ردشده ۷ روز", value: auditS.denied7d, status: "live", link: "/office/audit" },
+      pending("financial_records", "رکوردهای مالی قابل بازرسی", "مرحله ۴"),
+      pending("reconciliation", "وضعیت مغایرت‌گیری", "مرحله ۴"),
+    );
+  }
+  if (cards.length === 0) {
+    cards.push(
+      { key: "my_notifications", labelFa: "اعلان‌های خوانده‌نشده", value: myUnread, status: "live", link: "/office/notifications" },
+      { key: "audit_today", labelFa: "رویدادهای حسابرسی امروز", value: auditS.today, status: "live", link: "/office/audit" },
+    );
+  }
+
+  return {
+    cards,
+    securityAlerts: {
+      failedLogins24h: security.failedLogins24h,
+      lockouts24h: security.lockouts24h,
+      threshold: 10,
+      severity: security.failedLogins24h >= 10 ? "high" : security.failedLogins24h >= 3 ? "medium" : "low",
+    },
+    recentAudit: recentAudit.map((a) => ({
+      id: a.id,
+      action: a.action,
+      entityType: a.entityType,
+      entityId: a.entityId,
+      success: a.success,
+      actorNameFa: a.actor?.displayNameFa ?? "سیستم",
+      at: a.at,
+    })),
+    moduleStatus: [
+      { key: "identity", labelFa: "هویت و دسترسی", status: "live" as const, stage: "۱" },
+      { key: "beneficiaries", labelFa: "همراهان نور و پرونده‌ها", status: "pending" as const, stage: "۳" },
+      { key: "donations", labelFa: "کمک‌های مالی و دفتر مالی", status: "pending" as const, stage: "۴" },
+      { key: "programs", labelFa: "توانمندسازی و تولید", status: "pending" as const, stage: "۵" },
+      { key: "orders", labelFa: "فروشگاه و سفارش‌ها", status: "pending" as const, stage: "۶" },
+      { key: "reports", labelFa: "گزارش‌های جامع", status: "pending" as const, stage: "۱۰" },
+    ],
+  };
+}
