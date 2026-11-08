@@ -1,0 +1,166 @@
+# DECISIONS (ADR LOG) — Noor Ehsan Fatemi Charity Management System
+
+> Architecture Decision Records. Append-only; new entries get the next number. Never delete;
+> supersede with a new entry referencing the old one.
+
+---
+
+## D-001 — Build on the existing platform repository (no new codebase)
+
+**Date:** 2026-11-08 (Stage 0) · **Status:** Accepted
+
+**Context:** Master spec §7 forbids replacing the existing stack without documented
+justification and requires preserving working functionality.
+
+**Decision:** Continue in `/home/z/my-project` (platform scaffold: Next.js 16 + TS + Tailwind 4
++ shadcn/ui + Prisma). Justification for NOT creating a new codebase: the repository is
+already the live deployment vehicle for the public website (rewrites + `public/site`), the
+stack satisfies every engineering standard in SPEC §8, and the scaffold ships the required
+UI/form/table/chart primitives. A new codebase would orphan the working deployment pipeline.
+
+**Consequences:** The template parts (layout, schema, hello-world) get productized in place
+(D-006, Stage 1). No stack replacement occurs at any stage; any future engine change needs a
+new ADR (see D-004).
+
+---
+
+## D-002 — Keep the static mirror serving `/` until Stage 7 absorption
+
+**Date:** 2026-11-08 (Stage 0) · **Status:** Accepted
+
+**Context:** The public website is live and owner-approved at
+https://noor-ehsan-fatemi.space-z.ai; the original SSR source is lost (TECHNICAL_ASSESSMENT
+§8.2), so the mirror is the only servable artifact of the website today.
+
+**Decision:** Stages 1–6 leave the mirror + rewrites in place; the app grows real routes
+alongside. Stage 7 rebuilds public pages as database-driven app routes, passes a parity
+checklist, then removes the rewrites and retires `public/site`. The `download/` static
+packages remain published artifacts (frozen at v1.2.0) for the owner's GitHub/hosting use.
+
+**Consequences:** The public site's content is frozen (compiled chunks) until Stage 7 —
+accepted trade-off for continuous availability. Requires D-003 to make room for app routes.
+
+---
+
+## D-003 — Narrow the `/_next/static` wildcard rewrite to an explicit mirror asset list
+
+**Date:** 2026-11-08 (Stage 0) · **Status:** Accepted — to implement in Stage 1 (first task)
+
+**Context:** TECHNICAL_ASSESSMENT §8.1 — the `beforeFiles` wildcard
+`/_next/static/:path* → /site/_next/static/:path*` shadows this app's own build assets; any
+new app route would 404 on its chunks.
+
+**Decision:** Replace the wildcard with explicit rewrites for the mirror's frozen asset list
+(9 JS chunks incl. turbopack, 1 CSS, 4 Vazirmatn woff2), verified against
+`public/site/_next/static/**`. All other `/_next/static/**` requests fall through to the
+app's real assets. A probe script asserts both `/` (mirror) and an app route resolve; it runs
+in the Stage 1 exit checklist and every later stage's regression step.
+
+**Consequences:** The list is version-locked to mirror v1.2.0; upgrading the mirror requires
+regenerating the list (documented in `next.config.ts`). The `/images/*`, `/custom/*`,
+`/logo.svg`, `/` rewrites stay as-is (no collision with app assets).
+
+---
+
+## D-004 — SQLite stays the database; PostgreSQL only with a new ADR
+
+**Date:** 2026-11-08 (Stage 0) · **Status:** Accepted
+
+**Context:** Spec §7: no stack change without documented justification. The platform provides
+SQLite via Prisma (`db/custom.db`); no Postgres/Redis services exist in the environment
+(probed Stage 0).
+
+**Decision:** SQLite with WAL + `busy_timeout`, tuned for a charity-scale workload; the
+ledger/inventory designs use explicit transactions and append-only patterns (SPEC §10) that
+keep write contention short. Migration to PostgreSQL requires a documented need (e.g.
+sustained write concurrency beyond WAL capacity) recorded as a new ADR — Prisma makes the
+switch mostly a provider change, but it is NOT taken by preference.
+
+**Consequences:** Stage 11 includes a load sanity check on WAL; backups cover `db/custom.db`.
+
+---
+
+## D-005 — Authentication engine: finalize in Stage 2 with implementation evidence
+
+**Date:** 2026-11-08 (Stage 0) · **Status:** Deferred to Stage 2 (deliberate)
+
+**Context:** Spec §4 demands dual portals with separate session boundaries — a hard product
+requirement. The repo ships `next-auth@4.24` (unused). next-auth v4 has known App-Router
+frictions and single-session assumptions; the dual-portal model needs portal-scoped cookies,
+`StaffMembership` gating, and independent revocation.
+
+**Decision:** Stage 2 implements the portal/session model behind a thin `lib/auth` facade and
+evaluates next-auth v4 vs a custom DB-backed session layer against the SPEC §4 acceptance
+tests; the outcome is recorded here as D-005-final. The facade keeps either choice swappable
+without touching route code.
+
+**Consequences:** No auth code exists before Stage 2 (nothing to migrate); the evaluation
+criterion is the spec's dual-portal isolation, not library preference.
+
+---
+
+## D-006 — Persian/RTL productization of the app shell
+
+**Date:** 2026-11-08 (Stage 0) · **Status:** Accepted — implemented Stage 1
+
+**Context:** The template layout is English/LTR with Google-hosted Geist fonts — wrong for a
+Persian product and a build-time network dependency (also against the site's zero-external-
+request principle that keeps it Iran-accessible).
+
+**Decision:** Stage 1 replaces the root layout with `lang="fa" dir="rtl"`, local Vazirmatn
+woff2 (already in the repo), Persian metadata, and brand tokens extracted from the public
+website (teal `#0f766e`, amber `#92400e`). Safe for the live site because the mirror at `/`
+bypasses the app layout entirely (static file). Engineering artifacts (logs, comments, API
+contracts, commits) remain English per SPEC §8.
+
+**Consequences:** `next/font/google` usage ends; typography identical to the public website.
+
+---
+
+## D-007 — Payments: adapter interface + mock adapter until real credentials
+
+**Date:** 2026-11-08 (Stage 0) · **Status:** Accepted
+
+**Context:** The public site's gateway is a client-side simulation («بانک آینده‌نگر»,
+always-succeed test card). No PSP credentials exist. Spec §10 requires idempotent,
+transaction-safe payment processing regardless of provider.
+
+**Decision:** `modules/payments` defines a `PaymentGateway` adapter interface (initiate,
+verify, reconcile callbacks). Stage 6 ships a mock adapter that reproduces today's test-gateway
+UX for parity; a real adapter (PSP chosen by the owner — ROADMAP §4 item 1) drops in later
+without touching order/ledger logic. Payment recording is idempotent by key; verification is
+server-side only.
+
+**Consequences:** No real money can move until the owner provides credentials; test mode is
+explicitly labeled in the UI and docs.
+
+---
+
+## D-008 — Repository discipline on top of platform snapshots
+
+**Date:** 2026-11-08 (Stage 0) · **Status:** Accepted
+
+**Context:** Git history is platform-generated (UUID messages, `main` branch, no remote).
+Rewriting it is impossible and unnecessary.
+
+**Decision:** From Stage 1 onward: Conventional Commits in English, one logical change per
+commit, stage-scoped branches off `main` merged back with the stage report; docs updated in
+the same stage. The platform may keep snapshotting on top; that is additive and harmless.
+
+**Consequences:** Meaningful history begins at Stage 1; the UUID past stays untouched below.
+
+---
+
+## D-009 — Prisma migrations from day one; `db push` only for throwaway scaffolding
+
+**Date:** 2026-11-08 (Stage 0) · **Status:** Accepted
+
+**Context:** Spec §8 requires database migrations; the template's `db:push` script invites
+schema drift.
+
+**Decision:** Every schema change lands as a `prisma migrate` migration with a descriptive
+name; `db push --accept-data-loss` is banned in all stage paths. Fresh-database migration
+verification is part of every stage exit checklist (ROADMAP §0).
+
+**Consequences:** `db/custom.db` always reconstructable from migrations + seeds; backups
+remain a safety net, not the source of truth.
