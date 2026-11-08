@@ -1,0 +1,26 @@
+# پایان خط: متن‌ها LF (سازگار با هاست لینوکسی و GitHub Pages)
+* text=auto
+*.html    text eol=lf
+*.css     text eol=lf
+*.js      text eol=lf
+*.json    text eol=lf
+*.md      text eol=lf
+*.svg     text eol=lf
+.htaccess text eol=lf
+VERSION   text eol=lf
+
+# فایل‌های باینری — بدون ادغام و دیف
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.eot   binary
+*.mp4   binary
+*.mp3   binary
+*.pdf   binary
+*.zip   binary
