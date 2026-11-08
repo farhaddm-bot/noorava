@@ -61,6 +61,9 @@ export class AppError extends Error {
 export const errors = {
   validation: (message = "Validation failed", details?: FieldIssue[]) =>
     new AppError("VALIDATION_ERROR", message, "اطلاعات وارد شده معتبر نیست.", details),
+  /** Validation error with an explicit Persian user message. */
+  validationFa: (messageEn: string, userMessageFa: string, details?: FieldIssue[]) =>
+    new AppError("VALIDATION_ERROR", messageEn, userMessageFa, details),
   business: (message: string, userMessage: string) =>
     new AppError("BUSINESS_RULE_VIOLATION", message, userMessage),
   unauthenticated: (message = "Authentication required") =>

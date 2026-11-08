@@ -1,0 +1,673 @@
+     1→/**
+     2→ * Stage 1 seed — idempotent (safe to re-run).
+     3→ * Inserts: full permission registry (RBAC_MATRIX.md §3 + public §4),
+     4→ * 17 internal + 5 public roles (owner STAGE 1 catalog, D-012), departments,
+     5→ * the bootstrap Super Admin (env-configurable), and a small demo staff team
+     6→ * for role-aware dashboard verification (removable rows, real data).
+     7→ * Run: bun scripts/seed.ts
+     8→ */
+     9→import { PrismaClient } from "@prisma/client";
+    10→import { randomUUID, createHash } from "node:crypto";
+    11→import { hash, Algorithm } from "@node-rs/argon2";
+    12→
+    13→const db = new PrismaClient();
+    14→
+    15→const ARGON_OPTS = {
+    16→  algorithm: Algorithm.Argon2id,
+    17→  memoryCost: 19456, // 19 MiB (OWASP)
+    18→  timeCost: 2,
+    19→  parallelism: 1,
+    20→};
+    21→
+    22→// ---------------------------------------------------------------------------
+    23→// Permission registry (code, family, descriptionEn)
+    24→// ---------------------------------------------------------------------------
+    25→const PERMISSIONS: Array<[string, string, string]> = [
+    26→  // IAM
+    27→  ["user.manage", "iam", "Create/update/disable users and manage staff membership lifecycle"],
+    28→  ["user.view", "iam", "View user accounts and their roles"],
+    29→  ["staff.membership.manage", "iam", "Create/end/suspend organizational memberships"],
+    30→  ["role.manage", "iam", "Edit role-permission mappings"],
+    31→  ["session.revoke", "iam", "Revoke sessions of other users"],
+    32→  ["audit.view", "iam", "Query the audit log"],
+    33→  ["audit.export", "iam", "Export audit log extracts"],
+    34→  ["system.settings.manage", "config", "Manage system settings"],
+    35→  ["featureflag.manage", "config", "Toggle feature flags"],
+    36→  ["lookup.manage", "config", "Manage lookup values"],
+    37→  // Beneficiaries
+    38→  ["beneficiary.view", "beneficiary", "View beneficiary records (scope applies)"],
+    39→  ["beneficiary.create", "beneficiary", "Register beneficiaries"],
+    40→  ["beneficiary.update", "beneficiary", "Edit beneficiary records (scope applies)"],
+    41→  ["beneficiary.archive", "beneficiary", "Archive beneficiary records"],
+    42→  ["beneficiary.approve", "beneficiary", "Approve beneficiary intake"],
+    43→  ["beneficiary.document.view", "beneficiary", "View beneficiary documents (P3, logged)"],
+    44→  ["beneficiary.document.upload", "beneficiary", "Upload beneficiary documents"],
+    45→  // Support cases
+    46→  ["case.view", "case", "View support cases (scope applies)"],
+    47→  ["case.create", "case", "Open support cases"],
+    48→  ["case.assign", "case", "Assign social workers to cases"],
+    49→  ["case.approve", "case", "Approve cases/assistance (separation of duties applies)"],
+    50→  ["case.close", "case", "Close support cases"],
+    51→  ["case.export", "case", "Export case data"],
+    52→  ["assistance.propose", "case", "Propose assistance for a case"],
+    53→  ["assistance.approve", "case", "Approve assistance proposals"],
+    54→  // Donations & help requests
+    55→  ["donation.view", "donation", "View donations"],
+    56→  ["donation.create", "donation", "Record office donations"],
+    57→  ["donation.reconcile", "donation", "Reconcile donations with bank/gateway"],
+    58→  ["donation.allocation.manage", "donation", "Allocate donations to funds/cases"],
+    59→  ["donation.receipt.issue", "donation", "Issue donation receipts"],
+    60→  ["donation.export", "donation", "Export donations"],
+    61→  ["helprequest.view", "donation", "View help requests (روش‌های کمک)"],
+    62→  ["helprequest.manage", "donation", "Triage/fulfill help requests"],
+    63→  // Campaigns & sponsorship
+    64→  ["campaign.view", "campaign", "View campaigns"],
+    65→  ["campaign.create", "campaign", "Create campaigns"],
+    66→  ["campaign.update", "campaign", "Edit campaigns"],
+    67→  ["campaign.publish", "campaign", "Publish campaigns"],
+    68→  ["campaign.close", "campaign", "Close campaigns"],
+    69→  ["sponsorship.view", "sponsorship", "View corporate sponsorship agreements"],
+    70→  ["sponsorship.manage", "sponsorship", "Manage corporate sponsorship agreements"],
+    71→  ["installment.manage", "sponsorship", "Manage sponsorship installments"],
+    72→  // Empowerment
+    73→  ["program.view", "program", "View empowerment programs"],
+    74→  ["program.manage", "program", "Manage empowerment programs"],
+    75→  ["enrollment.manage", "program", "Enroll/withdraw beneficiaries in programs"],
+    76→  ["outcome.record", "program", "Record program outcomes"],
+    77→  // Catalog & producers
+    78→  ["product.view", "catalog", "View products"],
+    79→  ["product.create", "catalog", "Create products"],
+    80→  ["product.update", "catalog", "Edit products"],
+    81→  ["product.archive", "catalog", "Archive products"],
+    82→  ["product.publish", "catalog", "Publish products to the shop (SoD: not last editor)"],
+    83→  ["category.manage", "catalog", "Manage product categories"],
+    84→  ["producer.view", "catalog", "View producers"],
+    85→  ["producer.manage", "catalog", "Manage producer profiles"],
+    86→  // Production & inventory
+    87→  ["production.view", "production", "View production batches"],
+    88→  ["production.manage", "production", "Plan/execute production batches"],
+    89→  ["inventory.view", "inventory", "View stock and movements"],
+    90→  ["inventory.receipt", "inventory", "Record stock receipts"],
+    91→  ["inventory.issue", "inventory", "Record stock issues"],
+    92→  ["inventory.adjust", "inventory", "Record stock adjustments"],
+    93→  ["inventory.transfer", "inventory", "Transfer stock between warehouses"],
+    94→  ["stocktake.run", "inventory", "Run stocktakes"],
+    95→  // Orders & fulfillment
+    96→  ["order.view", "order", "View orders"],
+    97→  ["order.manage", "order", "Process orders"],
+    98→  ["order.cancel", "order", "Cancel orders"],
+    99→  ["order.refund.approve", "order", "Approve refunds (two-person rule)"],
+   100→  ["shipment.view", "order", "View shipments"],
+   101→  ["shipment.manage", "order", "Manage shipments"],
+   102→  ["return.manage", "order", "Manage returns"],
+   103→  // Finance & accounting
+   104→  ["ledger.view", "finance", "View the financial ledger"],
+   105→  ["finance.transaction.create", "finance", "Record financial transactions"],
+   106→  ["finance.transaction.approve", "finance", "Approve financial transactions (SoD: not creator)"],
+   107→  ["expense.create", "finance", "Create expenses (SoD: not own approver)"],
+   108→  ["expense.approve", "finance", "Approve expenses"],
+   109→  ["expense.pay", "finance", "Pay approved expenses"],
+   110→  ["finance.reconciliation.run", "finance", "Run reconciliation batches"],
+   111→  ["finance.report.view", "finance", "View financial reports"],
+   112→  ["finance.report.export", "finance", "Export financial reports"],
+   113→  ["payment.gateway.manage", "finance", "Configure payment gateway"],
+   114→  // Reporting & transparency
+   115→  ["report.view", "report", "View reports/analytics"],
+   116→  ["report.export", "report", "Export reports"],
+   117→  ["transparency.publish", "report", "Publish transparency snapshots"],
+   118→  // Organization & HR
+   119→  ["org.view", "org", "View organizational structure"],
+   120→  ["department.manage", "org", "Manage departments"],
+   121→  ["employee.view", "org", "View employee records"],
+   122→  ["employee.manage", "org", "Manage employee records"],
+   123→  ["employment.history.manage", "org", "Manage employment history"],
+   124→  // Communication & content
+   125→  ["notification.send", "communication", "Send notifications/announcements"],
+   126→  ["notification.template.manage", "communication", "Manage notification templates"],
+   127→  ["contactmessage.view", "communication", "View contact inbox"],
+   128→  ["contactmessage.manage", "communication", "Handle contact messages"],
+   129→  ["content.view", "content", "View content pages"],
+   130→  ["content.create", "content", "Create content pages"],
+   131→  ["content.update", "content", "Edit content pages"],
+   132→  ["content.publish", "content", "Publish content pages"],
+   133→  ["faq.manage", "content", "Manage FAQ entries"],
+   134→  ["media.upload", "content", "Upload media assets"],
+   135→  ["review.moderate", "content", "Moderate donor reviews"],
+   136→  // Compliance
+   137→  ["retention.manage", "compliance", "Manage retention policies"],
+   138→  ["datarequest.manage", "compliance", "Handle data-subject requests"],
+   139→  // People registry (Stage 2)
+   140→  ["person.view", "person", "View people registry profiles (P3 fields gated)"],
+   141→  ["person.create", "person", "Register people in the central registry"],
+   142→  ["person.update", "person", "Edit people profiles"],
+   143→  ["person.merge", "person", "Merge duplicate person records (audited)"],
+   144→  ["household.manage", "person", "Manage households and memberships"],
+   145→  ["beneficiary.sensitive.view", "beneficiary", "Unmask P3 beneficiary fields (health/family/social) — every access logged"],
+   146→  // Support cases (Stage 2 additions)
+   147→  ["case.update", "case", "Edit case fields and drive workflow transitions"],
+   148→  ["case.assess", "case", "Record social/document/financial assessments"],
+   149→  // Public portal capabilities (public family)
+   150→  ["account.own.view", "public", "Use own account area"],
+   151→  ["donation.own.view", "public", "View own donations and receipts"],
+   152→  ["order.own.view", "public", "View own orders and tracking"],
+   153→  ["case.own.view", "public", "View own case status (masked)"],
+   154→  ["sponsorship.own.view", "public", "View own organization sponsorships"],
+   155→  ["helprequest.own.view", "public", "View own help requests"],
+   156→  ["review.create", "public", "Submit moderated reviews"],
+   157→  ["recurring.own.manage", "public", "Manage own recurring donation"],
+   158→];
+   159→
+   160→// ---------------------------------------------------------------------------
+   161→// Role catalog — owner STAGE 1 list (D-012)
+   162→// ---------------------------------------------------------------------------
+   163→const ALL = (codes: string[]) => codes;
+   164→
+   165→const INTERNAL_ROLES: Array<{
+   166→  code: string; nameFa: string; descriptionFa: string; permissions: string[];
+   167→}> = [
+   168→  {
+   169→    code: "SUPER_ADMIN", nameFa: "مدیر ارشد سیستم",
+   170→    descriptionFa: "مالک پلتفرم؛ مدیریت کاربران، نقش‌ها و تنظیمات — نه اپراتور کسب‌وکار",
+   171→    permissions: ALL([
+   172→      "person.view", "person.create", "person.update", "person.merge", "household.manage", "case.update", "case.assess", "beneficiary.sensitive.view",
+   173→      "user.manage", "user.view", "staff.membership.manage", "role.manage", "session.revoke",
+   174→      "audit.view", "system.settings.manage", "featureflag.manage", "lookup.manage",
+   175→      "beneficiary.view", "case.view", "donation.view", "donation.export", "campaign.view",
+   176→      "sponsorship.view", "program.view", "product.view", "producer.view", "inventory.view",
+   177→      "production.view", "order.view", "shipment.view", "ledger.view", "finance.report.view",
+   178→      "report.view", "org.view", "employee.view", "content.view", "contactmessage.view",
+   179→      "helprequest.view", "payment.gateway.manage", "datarequest.manage",
+   180→    ]),
+   181→  },
+   182→  {
+   183→    code: "CEO", nameFa: "مدیرعامل",
+   184→    descriptionFa: "بالاترین مرجع کسب‌وکار؛ تأییدهای نهایی و مشاهده سراسری",
+   185→    permissions: ALL([
+   186→      "person.view", "case.assess", "beneficiary.sensitive.view",
+   187→      "user.view", "audit.view", "beneficiary.view", "beneficiary.approve", "beneficiary.archive",
+   188→      "case.view", "case.approve", "case.close", "case.export", "assistance.approve",
+   189→      "donation.view", "donation.export", "campaign.view", "campaign.create", "campaign.update",
+   190→      "campaign.publish", "campaign.close", "sponsorship.view", "sponsorship.manage",
+   191→      "program.view", "program.manage", "product.view", "product.publish", "product.archive",
+   192→      "producer.view", "producer.manage", "production.view", "inventory.view", "order.view",
+   193→      "order.cancel", "order.refund.approve", "shipment.view", "ledger.view",
+   194→      "finance.transaction.approve", "expense.approve", "finance.report.view",
+   195→      "finance.report.export", "report.view", "report.export", "transparency.publish",
+   196→      "org.view", "department.manage", "employee.view", "content.view", "content.publish",
+   197→      "contactmessage.view", "helprequest.view", "session.revoke",
+   198→    ]),
+   199→  },
+   200→  {
+   201→    code: "OPERATIONS_MANAGER", nameFa: "مدیر عملیات",
+   202→    descriptionFa: "اداره یک بخش عملیاتی؛ تأییدهای محدود به بخش",
+   203→    permissions: ALL([
+   204→      "person.view", "person.create", "person.update", "household.manage", "case.update", "case.assess", "beneficiary.sensitive.view",
+   205→      "user.view", "beneficiary.view", "beneficiary.create", "beneficiary.update",
+   206→      "beneficiary.approve", "beneficiary.archive", "beneficiary.document.view",
+   207→      "beneficiary.document.upload", "case.view", "case.create", "case.assign", "case.approve",
+   208→      "case.close", "case.export", "assistance.approve", "helprequest.view", "helprequest.manage",
+   209→      "donation.view", "campaign.view", "program.view", "program.manage", "enrollment.manage",
+   210→      "outcome.record", "order.view", "shipment.view", "contactmessage.view", "content.view",
+   211→      "org.view", "employee.view", "expense.create", "finance.report.view", "report.view",
+   212→    ]),
+   213→  },
+   214→  {
+   215→    code: "FINANCE_MANAGER", nameFa: "مدیر مالی",
+   216→    descriptionFa: "مدیریت واحد مالی؛ مغایرت‌گیری، گزارش‌ها، تأیید بازپرداخت",
+   217→    permissions: ALL([
+   218→      "donation.view", "donation.create", "donation.reconcile", "donation.allocation.manage",
+   219→      "donation.receipt.issue", "donation.export", "helprequest.view", "sponsorship.view",
+   220→      "sponsorship.manage", "installment.manage", "ledger.view", "finance.transaction.create",
+   221→      "expense.create", "expense.pay", "finance.reconciliation.run", "finance.report.view",
+   222→      "finance.report.export", "order.view", "order.refund.approve", "report.view", "campaign.view",
+   223→      "org.view", "employee.view", "product.view",
+   224→    ]),
+   225→  },
+   226→  {
+   227→    code: "FINANCE_OFFICER", nameFa: "مسئول مالی",
+   228→    descriptionFa: "ثبت و وصول وجه، مغایرت‌گیری، صدور رسید",
+   229→    permissions: ALL([
+   230→      "donation.view", "donation.create", "donation.reconcile", "donation.allocation.manage",
+   231→      "donation.receipt.issue", "donation.export", "ledger.view", "finance.transaction.create",
+   232→      "expense.create", "expense.pay", "finance.reconciliation.run", "finance.report.view",
+   233→      "finance.report.export", "order.view", "report.view", "helprequest.view",
+   234→    ]),
+   235→  },
+   236→  {
+   237→    code: "SOCIAL_WORK_MANAGER", nameFa: "مدیر امور مددکاری",
+   238→    descriptionFa: "مدیریت تیم مددکاری؛ تأیید سطح یک پرونده‌ها",
+   239→    permissions: ALL([
+   240→      "person.view", "person.create", "person.update", "person.merge", "household.manage", "case.update", "case.assess", "beneficiary.sensitive.view",
+   241→      "beneficiary.view", "beneficiary.create", "beneficiary.update", "beneficiary.archive",
+   242→      "beneficiary.approve", "beneficiary.document.view", "beneficiary.document.upload",
+   243→      "case.view", "case.create", "case.assign", "case.approve", "case.close", "case.export",
+   244→      "assistance.approve", "helprequest.view", "helprequest.manage", "donation.view",
+   245→      "program.view", "program.manage", "enrollment.manage", "outcome.record", "report.view",
+   246→      "org.view", "employee.view", "contactmessage.view", "content.view", "campaign.view",
+   247→    ]),
+   248→  },
+   249→  {
+   250→    code: "SOCIAL_WORKER", nameFa: "مددکار اجتماعی",
+   251→    descriptionFa: "کار پرونده؛ پذیرش، ارزیابی و پیشنهاد کمک (همراهان نور)",
+   252→    permissions: ALL([
+   253→      "person.view", "person.create", "person.update", "household.manage", "case.update", "case.assess", "beneficiary.sensitive.view",
+   254→      "beneficiary.view", "beneficiary.create", "beneficiary.update",
+   255→      "beneficiary.document.view", "beneficiary.document.upload",
+   256→      "case.view", "case.create", "assistance.propose", "helprequest.view", "helprequest.manage",
+   257→      "program.view", "enrollment.manage", "outcome.record",
+   258→    ]),
+   259→  },
+   260→  {
+   261→    code: "EMPOWERMENT_MANAGER", nameFa: "مدیر توانمندسازی",
+   262→    descriptionFa: "برنامه‌های توانمندسازی و اشتغال؛ تولیدکنندگان",
+   263→    permissions: ALL([
+   264→      "person.view",
+   265→      "program.view", "program.manage", "enrollment.manage", "outcome.record", "producer.view",
+   266→      "producer.manage", "beneficiary.view", "product.view", "report.view", "org.view",
+   267→      "campaign.view",
+   268→    ]),
+   269→  },
+   270→  {
+   271→    code: "STORE_MANAGER", nameFa: "مدیر فروشگاه",
+   272→    descriptionFa: "فروشگاه، سفارش‌ها، ارسال و مرجوعی",
+   273→    permissions: ALL([
+   274→      "product.view", "product.create", "product.update", "product.archive", "category.manage",
+   275→      "producer.view", "producer.manage", "inventory.view", "inventory.issue", "inventory.adjust",
+   276→      "stocktake.run", "production.view", "production.manage", "order.view", "order.manage",
+   277→      "order.cancel", "shipment.view", "shipment.manage", "return.manage", "report.view",
+   278→    ]),
+   279→  },
+   280→  {
+   281→    code: "PRODUCT_MANAGER", nameFa: "مدیر محصول",
+   282→    descriptionFa: "کاتالوگ محصولات و دسته‌ها (انتشار با تأیید مدیرعامل)",
+   283→    permissions: ALL([
+   284→      "product.view", "product.create", "product.update", "product.archive", "category.manage",
+   285→      "producer.view", "producer.manage", "inventory.view", "order.view", "report.view",
+   286→    ]),
+   287→  },
+   288→  {
+   289→    code: "INVENTORY_MANAGER", nameFa: "مدیر انبار",
+   290→    descriptionFa: "انبار، گردش کالا، انبارگردانی، پشتیبانی تولید",
+   291→    permissions: ALL([
+   292→      "inventory.view", "inventory.receipt", "inventory.issue", "inventory.adjust",
+   293→      "inventory.transfer", "stocktake.run", "production.view", "production.manage",
+   294→      "order.view", "shipment.view", "product.view",
+   295→    ]),
+   296→  },
+   297→  {
+   298→    code: "ORDER_FULFILLMENT_OFFICER", nameFa: "مسئول انجام سفارش",
+   299→    descriptionFa: "آماده‌سازی و ارسال سفارش‌ها، مرجوعی",
+   300→    permissions: ALL([
+   301→      "order.view", "shipment.view", "shipment.manage", "return.manage", "inventory.view",
+   302→    ]),
+   303→  },
+   304→  {
+   305→    code: "HR_MANAGER", nameFa: "مدیر منابع انسانی",
+   306→    descriptionFa: "سازمان، کارکنان، عضویت‌های سازمانی",
+   307→    permissions: ALL([
+   308→      "person.view",
+   309→      "user.view", "staff.membership.manage", "org.view", "department.manage", "employee.view",
+   310→      "employee.manage", "employment.history.manage", "lookup.manage", "report.view",
+   311→    ]),
+   312→  },
+   313→  {
+   314→    code: "COMMUNICATION_MANAGER", nameFa: "مدیر ارتباطات",
+   315→    descriptionFa: "روابط عمومی، اطلاعیه‌ها، صندوق تماس، کمپین‌ها",
+   316→    permissions: ALL([
+   317→      "notification.send", "notification.template.manage", "contactmessage.view",
+   318→      "contactmessage.manage", "content.view", "content.create", "content.update", "faq.manage",
+   319→      "media.upload", "review.moderate", "campaign.view", "campaign.create", "campaign.update",
+   320→      "helprequest.view", "report.view", "user.view",
+   321→    ]),
+   322→  },
+   323→  {
+   324→    code: "CONTENT_MANAGER", nameFa: "مدیر محتوا",
+   325→    descriptionFa: "صفحات محتوا، پرسش‌های متداول، رسانه‌ها",
+   326→    permissions: ALL([
+   327→      "content.view", "content.create", "content.update", "faq.manage", "media.upload",
+   328→    ]),
+   329→  },
+   330→  {
+   331→    code: "AUDITOR", nameFa: "بازرس",
+   332→    descriptionFa: "دسترسی خواندنی سراسری + سجل حسابرسی؛ بدون هیچ مجوز تغییر",
+   333→    permissions: ALL([
+   334→      "person.view",
+   335→      "audit.view", "audit.export", "report.view", "report.export",
+   336→      "user.view", "beneficiary.view", "case.view", "donation.view", "donation.export",
+   337→      "campaign.view", "sponsorship.view", "program.view", "product.view", "producer.view",
+   338→      "production.view", "inventory.view", "order.view", "shipment.view", "ledger.view",
+   339→      "finance.report.view", "org.view", "employee.view", "content.view", "helprequest.view",
+   340→      "contactmessage.view",
+   341→    ]),
+   342→  },
+   343→  {
+   344→    code: "REPORT_VIEWER", nameFa: "مشاهده‌گر گزارش‌ها",
+   345→    descriptionFa: "فقط مشاهده گزارش‌ها",
+   346→    permissions: ALL(["report.view"]),
+   347→  },
+   348→];
+   349→
+   350→const PUBLIC_ROLES: Array<{ code: string; nameFa: string; descriptionFa: string; permissions: string[] }> = [
+   351→  { code: "DONOR", nameFa: "خیر", descriptionFa: "حساب خیر (شخص حقیقی)", permissions: ["account.own.view", "donation.own.view", "order.own.view", "helprequest.own.view", "review.create", "recurring.own.manage"] },
+   352→  { code: "CUSTOMER", nameFa: "مشتری", descriptionFa: "مشتری فروشگاه", permissions: ["account.own.view", "order.own.view", "helprequest.own.view", "review.create"] },
+   353→  { code: "BENEFICIARY", nameFa: "همراه نور", descriptionFa: "حساب خودخدمتی همراه نور", permissions: ["account.own.view", "case.own.view", "helprequest.own.view"] },
+   354→  { code: "CORPORATE_SPONSOR", nameFa: "حامی سازمانی", descriptionFa: "حساب سازمان حامی", permissions: ["account.own.view", "sponsorship.own.view"] },
+   355→  { code: "CORPORATE_REPRESENTATIVE", nameFa: "نماینده حامی سازمانی", descriptionFa: "نماینده شخصِ سازمان حامی", permissions: ["account.own.view", "sponsorship.own.view"] },
+   356→];
+   357→
+   358→const DEPARTMENTS: Array<[string, string]> = [
+   359→  ["WELFARE", "معاونت حمایت و مددکاری"],
+   360→  ["FINANCE", "معاونت مالی"],
+   361→  ["STORE", "فروشگاه و فروش"],
+   362→  ["INVENTORY", "انبار و لجستیک"],
+   363→  ["EMPOWERMENT", "توانمندسازی و اشتغال"],
+   364→  ["PR", "روابط عمومی و ارتباطات"],
+   365→  ["HR", "منابع انسانی"],
+   366→  ["IT", "فناوری اطلاعات"],
+   367→];
+   368→
+   369→const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+   370→
+   371→async function main() {
+   372→  console.log("== Stage 1 seed: start ==");
+   373→  const now = new Date();
+   374→
+   375→  // 1. Permissions
+   376→  for (const [code, family, descriptionEn] of PERMISSIONS) {
+   377→    await db.permission.upsert({
+   378→      where: { code },
+   379→      create: { code, family, descriptionEn },
+   380→      update: { family, descriptionEn },
+   381→    });
+   382→  }
+   383→  const permIds = new Map(
+   384→    (await db.permission.findMany()).map((p) => [p.code, p.id]),
+   385→  );
+   386→  console.log(`permissions: ${permIds.size}`);
+   387→
+   388→  // 2. Roles + mappings
+   389→  const roleIds = new Map<string, string>();
+   390→  for (const role of [...INTERNAL_ROLES, ...PUBLIC_ROLES]) {
+   391→    const portal = INTERNAL_ROLES.includes(role as never) ? "office" : "public";
+   392→    const r = await db.role.upsert({
+   393→      where: { code: role.code },
+   394→      create: { code: role.code, nameFa: role.nameFa, descriptionFa: role.descriptionFa, portal, isSystem: true },
+   395→      update: { nameFa: role.nameFa, descriptionFa: role.descriptionFa, portal },
+   396→    });
+   397→    roleIds.set(role.code, r.id);
+   398→    // Sync mapping set (idempotent, adds missing, removes stale)
+   399→    const existing = await db.rolePermission.findMany({ where: { roleId: r.id } });
+   400→    const existingSet = new Set(existing.map((x) => x.permissionId));
+   401→    const wanted = role.permissions.map((c) => permIds.get(c)!).filter(Boolean);
+   402→    const wantedSet = new Set(wanted);
+   403→    for (const pid of wanted) {
+   404→      if (!existingSet.has(pid)) await db.rolePermission.create({ data: { roleId: r.id, permissionId: pid } });
+   405→    }
+   406→    for (const row of existing) {
+   407→      if (!wantedSet.has(row.permissionId)) await db.rolePermission.delete({ where: { roleId_permissionId: { roleId: r.id, permissionId: row.permissionId } } });
+   408→    }
+   409→  }
+   410→  console.log(`roles: ${roleIds.size}`);
+   411→
+   412→  // 3. Departments
+   413→  const deptIds = new Map<string, string>();
+   414→  for (const [code, nameFa] of DEPARTMENTS) {
+   415→    const d = await db.department.upsert({ where: { code }, create: { code, nameFa }, update: { nameFa } });
+   416→    deptIds.set(code, d.id);
+   417→  }
+   418→  console.log(`departments: ${deptIds.size}`);
+   419→
+   420→  // 4. Bootstrap Super Admin (idempotent)
+   421→  const bootEmail = process.env.NEC_BOOTSTRAP_ADMIN_EMAIL || "admin@noorehsan.local";
+   422→  const bootPassword = process.env.NEC_BOOTSTRAP_ADMIN_PASSWORD || "NecAdmin!2026x";
+   423→  let admin = await db.user.findUnique({ where: { email: bootEmail } });
+   424→  if (!admin) {
+   425→    const person = await db.person.create({
+   426→      data: { firstName: "مدیر", lastName: "سیستم", dedupKey: `boot:${randomUUID()}` },
+   427→    });
+   428→    admin = await db.user.create({
+   429→      data: {
+   430→        personId: person.id,
+   431→        email: bootEmail,
+   432→        displayNameFa: "مدیر ارشد سیستم",
+   433→        status: "active",
+   434→      },
+   435→    });
+   436→    await db.credential.create({
+   437→      data: { userId: admin.id, passwordHash: await hash(bootPassword, ARGON_OPTS) },
+   438→    });
+   439→    await db.staffMembership.create({
+   440→      data: { userId: admin.id, employeeNo: "EMP-0001", departmentId: deptIds.get("IT")!, status: "active" },
+   441→    });
+   442→    await db.userRole.create({
+   443→      data: { userId: admin.id, roleId: roleIds.get("SUPER_ADMIN")!, scopeType: "global" },
+   444→    });
+   445→    await db.notification.create({
+   446→      data: {
+   447→        userId: admin.id,
+   448→        titleFa: "به پنل سازمانی خوش آمدید",
+   449→        bodyFa: "زیرساخت هویت و دسترسی نصب شد. کارکنان را از بخش «کاربران» دعوت کنید.",
+   450→        link: "/office/users",
+   451→      },
+   452→    });
+   453→    console.log(`bootstrap admin created: ${bootEmail}`);
+   454→  } else {
+   455→    console.log("bootstrap admin exists (skipped)");
+   456→  }
+   457→
+   458→  // 5. Demo staff team (real DB rows for dashboard/role verification; documented, removable)
+   459→  const demoTeam: Array<{
+   460→    email: string; password: string; nameFa: string; role: string; dept: string; empNo: string;
+   461→  }> = [
+   462→    { email: "ceo@noorehsan.local", password: "NecCeo!2026x", nameFa: "سارا محمدی", role: "CEO", dept: "IT", empNo: "EMP-0002" },
+   463→    { email: "finance@noorehsan.local", password: "NecFin!2026x", nameFa: "رضا کریمی", role: "FINANCE_MANAGER", dept: "FINANCE", empNo: "EMP-0003" },
+   464→    { email: "socialwork@noorehsan.local", password: "NecSw!2026x", nameFa: "مریم احمدی", role: "SOCIAL_WORK_MANAGER", dept: "WELFARE", empNo: "EMP-0004" },
+   465→    { email: "store@noorehsan.local", password: "NecStore!2026x", nameFa: "علی رضایی", role: "STORE_MANAGER", dept: "STORE", empNo: "EMP-0005" },
+   466→    { email: "auditor@noorehsan.local", password: "NecAudit!2026x", nameFa: "حسین توکلی", role: "AUDITOR", dept: "IT", empNo: "EMP-0006" },
+   467→    { email: "worker@noorehsan.local", password: "NecWorker!2026x", nameFa: "زهرا نوری", role: "SOCIAL_WORKER", dept: "WELFARE", empNo: "EMP-0007" },
+   468→  ];
+   469→  for (const member of demoTeam) {
+   470→    const exists = await db.user.findUnique({ where: { email: member.email } });
+   471→    if (exists) continue;
+   472→    const person = await db.person.create({
+   473→      data: { firstName: member.nameFa.split(" ")[0]!, lastName: member.nameFa.split(" ")[1] || "", dedupKey: `demo:${randomUUID()}` },
+   474→    });
+   475→    const u = await db.user.create({
+   476→      data: { personId: person.id, email: member.email, displayNameFa: member.nameFa, status: "active" },
+   477→    });
+   478→    await db.credential.create({ data: { userId: u.id, passwordHash: await hash(member.password, ARGON_OPTS) } });
+   479→    await db.staffMembership.create({
+   480→      data: { userId: u.id, employeeNo: member.empNo, departmentId: deptIds.get(member.dept)!, status: "active" },
+   481→    });
+   482→    await db.userRole.create({ data: { userId: u.id, roleId: roleIds.get(member.role)!, scopeType: "global" } });
+   483→  }
+   484→  console.log(`demo team ensured (${demoTeam.length} accounts)`);
+   485→
+   486→  // 6. A demo public donor for portal testing
+   487→  const donorEmail = "donor@noorehsan.local";
+   488→  if (!(await db.user.findUnique({ where: { email: donorEmail } }))) {
+   489→    const person = await db.person.create({
+   490→      data: { firstName: "محسن", lastName: "صادقی", dedupKey: `demo:${randomUUID()}` },
+   491→    });
+   492→    const u = await db.user.create({
+   493→      data: { personId: person.id, email: donorEmail, displayNameFa: "محسن صادقی", status: "active", phone: "09120000000" },
+   494→    });
+   495→    await db.credential.create({ data: { userId: u.id, passwordHash: await hash("NecDonor!2026x", ARGON_OPTS) } });
+   496→    await db.userRole.create({ data: { userId: u.id, roleId: roleIds.get("DONOR")!, scopeType: "global" } });
+   497→    console.log("demo donor created: donor@noorehsan.local");
+   498→  }
+   499→
+   500→  // 7. Lookup values (configurable categories & vocabularies — Stage 2)
+   501→  const LOOKUPS: Array<[string, string, string, number]> = [
+   502→    // family, code, labelFa, sortOrder
+   503→    ["case_category", "medical", "درمان و سلامت", 1],
+   504→    ["case_category", "housing", "مسکن", 2],
+   505→    ["case_category", "education", "آموزش", 3],
+   506→    ["case_category", "livelihood", "امرار معاش", 4],
+   507→    ["case_category", "essential", "نیازهای ضروری زندگی", 5],
+   508→    ["case_category", "employment", "اشتغال", 6],
+   509→    ["case_category", "equipment", "تجهیزات و ابزار", 7],
+   510→    ["case_category", "emergency", "کمک اضطراری", 8],
+   511→    ["case_category", "other", "سایر", 9],
+   512→    ["household_relation", "head", "سرپرست", 1],
+   513→    ["household_relation", "spouse", "همسر", 2],
+   514→    ["household_relation", "child", "فرزند", 3],
+   515→    ["household_relation", "parent", "والد", 4],
+   516→    ["household_relation", "guardian", "سرپرست قانونی", 5],
+   517→    ["household_relation", "dependent", "متکی", 6],
+   518→    ["household_relation", "sibling", "خواهر/برادر", 7],
+   519→    ["household_relation", "other", "سایر", 8],
+   520→    ["person_relation_kind", "donor", "خیر", 1],
+   521→    ["person_relation_kind", "customer", "مشتری", 2],
+   522→    ["person_relation_kind", "beneficiary", "همراه نور", 3],
+   523→    ["person_relation_kind", "employee", "کارمند", 4],
+   524→    ["person_relation_kind", "volunteer", "داوطلب", 5],
+   525→    ["person_relation_kind", "corporate_representative", "نماینده حامی سازمانی", 6],
+   526→    ["person_relation_kind", "other", "سایر", 7],
+   527→    ["preferred_channel", "sms", "پیامک", 1],
+   528→    ["preferred_channel", "call", "تماس تلفنی", 2],
+   529→    ["preferred_channel", "email", "ایمیل", 3],
+   530→    ["preferred_channel", "in_person", "حضوری", 4],
+   531→    ["preferred_channel", "none", "بدون ترجیح", 5],
+   532→    ["registration_source", "public_portal", "پرتال عمومی", 1],
+   533→    ["registration_source", "office", "دفتر خیریه", 2],
+   534→    ["registration_source", "walk_in", "مراجعه حضوری", 3],
+   535→    ["registration_source", "campaign", "کمپین", 4],
+   536→    ["registration_source", "referral", "معرفی", 5],
+   537→    ["registration_source", "other", "سایر", 6],
+   538→    ["housing_status", "owned", "ملکی", 1],
+   539→    ["housing_status", "rented", "استیجاری", 2],
+   540→    ["housing_status", "family", "در منزل اقوام", 3],
+   541→    ["housing_status", "temporary", "موقت", 4],
+   542→    ["housing_status", "homeless", "بی‌خانمان", 5],
+   543→    ["housing_status", "other", "سایر", 6],
+   544→    ["education_level", "illiterate", "بی‌سواد", 1],
+   545→    ["education_level", "primary", "ابتدایی", 2],
+   546→    ["education_level", "middle", "متوسطه اول", 3],
+   547→    ["education_level", "high_school", "متوسطه دوم", 4],
+   548→    ["education_level", "diploma", "دیپلم", 5],
+   549→    ["education_level", "university", "دانشگاهی", 6],
+   550→    ["education_level", "other", "سایر", 7],
+   551→    ["employment_status", "unemployed", "بیکار", 1],
+   552→    ["employment_status", "employed", "شاغل", 2],
+   553→    ["employment_status", "part_time", "نیمه‌وقت", 3],
+   554→    ["employment_status", "self_employed", "آزاد", 4],
+   555→    ["employment_status", "retired", "بازنشسته", 5],
+   556→    ["employment_status", "student", "دانش‌آموز/دانشجو", 6],
+   557→    ["employment_status", "incapable", "ناتوان از کار", 7],
+   558→    ["employment_status", "other", "سایر", 8],
+   559→    ["consent_kind", "privacy_policy", "سیاست حریم خصوصی", 1],
+   560→    ["consent_kind", "data_processing", "پردازش داده‌های شخصی", 2],
+   561→    ["consent_kind", "marketing", "اطلاع‌رسانی تبلیغاتی", 3],
+   562→    ["consent_kind", "photography", "تصویربرداری و انتشار", 4],
+   563→    ["consent_kind", "other", "سایر", 5],
+   564→  ];
+   565→  for (const [family, code, labelFa, sortOrder] of LOOKUPS) {
+   566→    await db.lookupValue.upsert({
+   567→      where: { family_code: { family, code } },
+   568→      create: { family, code, labelFa, sortOrder },
+   569→      update: { labelFa, sortOrder },
+   570→    });
+   571→  }
+   572→  console.log(`lookup values: ${LOOKUPS.length}`);
+   573→
+   574→  // 8. System settings (configurable duplicate rules + approval threshold — Stage 2)
+   575→  const settings: Array<[string, unknown, string]> = [
+   576→    [
+   577→      "people.duplicate_rules",
+   578→      {
+   579→        threshold: 0.75,
+   580→        rules: [
+   581→          { field: "nationalId", method: "exact", weight: 1.0, enabled: true },
+   582→          { field: "phone", method: "exact", weight: 0.7, enabled: true },
+   583→          { field: "email", method: "exact", weight: 0.7, enabled: true },
+   584→          { field: "fullName", method: "fuzzy", weight: 0.6, enabled: true },
+   585→        ],
+   586→      },
+   587→      "People duplicate-detection matching rules (weights sum-bounded)",
+   588→    ],
+   589→    ["cases.approval_threshold_toman", 20_000_000, "Estimated cost above which CEO (L2) approval is required"],
+   590→    ["cases.default_priority", "medium", "Default case priority"],
+   591→  ];
+   592→  for (const [key, value, description] of settings) {
+   593→    await db.systemSetting.upsert({
+   594→      where: { key },
+   595→      create: { key, valueJson: JSON.stringify(value), description },
+   596→      update: {},
+   597→    });
+   598→  }
+   599→  console.log(`system settings: ${settings.length}`);
+   600→
+   601→  // 9. Demo beneficiaries + household (Stage 2 verification data; documented, removable)
+   602→  const demoBeneficiaries: Array<{
+   603→    firstName: string; lastName: string; phone: string; status: string;
+   604→    employment: string; income: number; housing: string; health: string; social: string;
+   605→  }> = [
+   606→    { firstName: "فاطمه", lastName: "حسینی", phone: "09351111111", status: "active", employment: "unemployed", income: 0, housing: "rented", health: "بیماری مزمن — تحت درمان", social: "سرپرست خانوار سه‌نفره" },
+   607→    { firstName: "احمد", lastName: "مرادی", phone: "09352222222", status: "under_assessment", employment: "part_time", income: 4_000_000, housing: "family", health: "", social: "خارج از شهر سکونت دارد" },
+   608→    { firstName: "زینب", lastName: "کاظمی", phone: "09353333333", status: "approved", employment: "incapable", income: 0, housing: "temporary", health: "", social: "" },
+   609→  ];
+   610→  for (const [i, b] of demoBeneficiaries.entries()) {
+   611→    const existingPerson = await db.person.findUnique({ where: { phone: b.phone } });
+   612→    if (existingPerson) continue;
+   613→    const person = await db.person.create({
+   614→      data: {
+   615→        firstName: b.firstName, lastName: b.lastName, phone: b.phone,
+   616→        preferredChannel: "call", verificationStatus: i === 0 ? "verified" : "unverified",
+   617→        registrationSource: "office", address: "تهران",
+   618→        dedupKey: `demo-beneficiary:${randomUUID()}`,
+   619→        relations: { create: [{ kind: "beneficiary" }] },
+   620→        consents: { create: [{ kind: "data_processing", granted: true, recordedById: admin!.id }] },
+   621→      },
+   622→    });
+   623→    await db.beneficiary.create({
+   624→      data: {
+   625→        personId: person.id,
+   626→        beneficiaryCode: `BEN-9000${i + 1}`,
+   627→        status: b.status,
+   628→        employmentStatus: b.employment,
+   629→        monthlyIncomeToman: b.income,
+   630→        housingStatus: b.housing,
+   631→        healthStatus: b.health || null,
+   632→        socialCircumstances: b.social || null,
+   633→      },
+   634→    });
+   635→    await db.beneficiaryStatusHistory.create({
+   636→      data: { beneficiaryId: (await db.beneficiary.findUnique({ where: { personId: person.id } }))!.id, fromStatus: "", toStatus: "registered", reason: "seed", actorId: admin!.id },
+   637→    });
+   638→  }
+   639→  // Household for the first beneficiary + a linked portal account for her
+   640→  const fatemeh = await db.person.findUnique({ where: { phone: "09351111111" } });
+   641→  if (fatemeh) {
+   642→    const ben = await db.beneficiary.findUnique({ where: { personId: fatemeh.id } });
+   643→    const householdExists = await db.household.findFirst({ where: { headPersonId: fatemeh.id } });
+   644→    if (ben && !householdExists) {
+   645→      const h = await db.household.create({
+   646→        data: { nameFa: "خانواده حسینی", address: "تهران", headPersonId: fatemeh.id },
+   647→      });
+   648→      await db.householdMember.create({ data: { householdId: h.id, personId: fatemeh.id, relation: "head", isHead: true } });
+   649→      await db.beneficiary.update({ where: { id: ben.id }, data: { householdId: h.id } });
+   650→    }
+   651→    if (!(await db.user.findUnique({ where: { phone: fatemeh.phone! } }))) {
+   652→      const u = await db.user.create({
+   653→        data: { personId: fatemeh.id, phone: fatemeh.phone, displayNameFa: `${fatemeh.firstName} ${fatemeh.lastName}`, status: "active" },
+   654→      });
+   655→      await db.credential.create({ data: { userId: u.id, passwordHash: await hash("NecBenef!2026x", ARGON_OPTS) } });
+   656→      await db.userRole.create({ data: { userId: u.id, roleId: roleIds.get("BENEFICIARY")!, scopeType: "global" } });
+   657→      await db.notification.create({
+   658→        data: { userId: u.id, titleFa: "پرتال همراه نور فعال شد", bodyFa: "می‌توانید وضعیت پرونده و مدارک خود را از بخش «همراه نور» پیگیری کنید.", link: "/account/beneficiary" },
+   659→      });
+   660→    }
+   661→  }
+   662→  console.log("demo beneficiaries ensured (3)");
+   663→
+   664→  console.log(`== Stage 1 seed: done at ${now.toISOString()} ==`);
+   665→}
+   666→
+   667→main()
+   668→  .catch((e) => {
+   669→    console.error(e);
+   670→    process.exit(1);
+   671→  })
+   672→  .finally(() => db.$disconnect());
+   673→

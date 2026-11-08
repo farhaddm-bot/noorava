@@ -45,6 +45,29 @@ async function auditSignals() {
   return { events7d, denied7d, today };
 }
 
+/** Stage 3 — live fundraising aggregates (verified monetary only). */
+async function donationSignals() {
+  const yearStart = new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
+  const since30 = new Date(Date.now() - 30 * 86_400_000);
+  const [verified, month30, pendingRefunds, activePlans, activeCampaigns] = await Promise.all([
+    db.donation.aggregate({ where: { status: "verified", isMonetary: true }, _sum: { amountToman: true }, _count: true }),
+    db.donation.aggregate({ where: { status: "verified", isMonetary: true, donatedAt: { gte: since30 } }, _sum: { amountToman: true } }),
+    db.refund.count({ where: { status: { in: ["proposed", "approved"] } } }),
+    db.recurringDonationPlan.count({ where: { status: "active" } }),
+    db.campaign.count({ where: { deletedAt: null, status: "active" } }),
+  ]);
+  return {
+    verifiedTotalToman: verified._sum.amountToman ?? 0,
+    verifiedCount: verified._count,
+    last30Toman: month30._sum.amountToman ?? 0,
+    yearToman: 0,
+    pendingRefunds,
+    activePlans,
+    activeCampaigns,
+    yearStart,
+  };
+}
+
 function pending(key: string, labelFa: string, stageFa: string): StatCard {
   return { key, labelFa, value: 0, status: "pending", hintFa: `ماژول در ${stageFa} فعال می‌شود` };
 }
@@ -60,13 +83,14 @@ export async function getDashboardStats(actor: Actor) {
   const isAuditor = codes.includes("AUDITOR");
   const isHr = codes.includes("HR_MANAGER");
 
-  const [users, security, auditS, staff, depts, myUnread] = await Promise.all([
+  const [users, security, auditS, staff, depts, myUnread, donationAgg] = await Promise.all([
     countUsersByStatus(),
     securitySignals(),
     auditSignals(),
     db.staffMembership.count({ where: { status: "active", deletedAt: null, user: { status: "active", deletedAt: null } } }),
     db.department.count({ where: { deletedAt: null } }),
     db.notification.count({ where: { userId: actor.userId, readAt: null } }),
+    donationSignals(),
   ]);
 
   const cards: StatCard[] = [];
@@ -94,10 +118,17 @@ export async function getDashboardStats(actor: Actor) {
   }
   if (isFinMgr) {
     cards.push(
-      pending("donations", "کمک‌های مالی ثبت‌شده", "مرحله ۴"),
-      pending("reconciliations", "مغایرت‌گیری‌های در انتظار", "مرحله ۴"),
-      { key: "audit_7d", labelFa: "رویدادهای حسابرسی ۷ روز", value: auditS.events7d, status: "live", link: "/office/audit" },
+      { key: "donations_total", labelFa: "کمک‌های تأییدشده (کل)", value: donationAgg.verifiedTotalToman, hintFa: "تومان — مبنای دفتری", status: "live", link: "/office/donations" },
+      { key: "donations_30d", labelFa: "کمک‌های ۳۰ روز اخیر", value: donationAgg.last30Toman, hintFa: "تومان", status: "live", link: "/office/donations" },
+      { key: "pending_refunds", labelFa: "بازگشت‌های در جریان", value: donationAgg.pendingRefunds, status: "live", link: "/office/donations" },
+      { key: "recurring_active", labelFa: "طرح‌های مستمر فعال", value: donationAgg.activePlans, status: "live", link: "/office/recurring" },
       pending("ledger", "گردش‌های دفتر مالی", "مرحله ۴"),
+    );
+  }
+  if (isCeo || isAuditor) {
+    cards.push(
+      { key: "campaigns_active", labelFa: "کمپین‌های فعال", value: donationAgg.activeCampaigns, status: "live", link: "/office/campaigns" },
+      { key: "recurring_active", labelFa: "طرح‌های مستمر فعال", value: donationAgg.activePlans, status: "live", link: "/office/recurring" },
     );
   }
   if (isSwMgr || codes.includes("SOCIAL_WORKER")) {
@@ -125,7 +156,7 @@ export async function getDashboardStats(actor: Actor) {
     cards.push(
       { key: "audit_events", labelFa: "رویدادهای حسابرسی ۷ روز", value: auditS.events7d, status: "live", link: "/office/audit" },
       { key: "audit_denied", labelFa: "دسترسی‌های ردشده ۷ روز", value: auditS.denied7d, status: "live", link: "/office/audit" },
-      pending("financial_records", "رکوردهای مالی قابل بازرسی", "مرحله ۴"),
+      { key: "financial_records", labelFa: "کمک‌های تأییدشده قابل بازرسی", value: donationAgg.verifiedCount, status: "live", link: "/office/donations" },
       pending("reconciliation", "وضعیت مغایرت‌گیری", "مرحله ۴"),
     );
   }
@@ -157,7 +188,8 @@ export async function getDashboardStats(actor: Actor) {
       { key: "identity", labelFa: "هویت و دسترسی", status: "live" as const, stage: "۱" },
       { key: "people", labelFa: "دفتر اشخاص و خانوارها", status: "live" as const, stage: "۲" },
       { key: "beneficiaries", labelFa: "همراهان نور و پرونده‌های حمایتی", status: "live" as const, stage: "۲" },
-      { key: "donations", labelFa: "کمک‌های مالی و دفتر مالی", status: "pending" as const, stage: "۴" },
+      { key: "donations", labelFa: "خیرین، کمک‌های مالی و کمپین‌ها", status: "live" as const, stage: "۳" },
+      { key: "ledger", labelFa: "دفتر مالی غیرقابل‌تغییر", status: "pending" as const, stage: "۴" },
       { key: "programs", labelFa: "توانمندسازی و تولید", status: "pending" as const, stage: "۵" },
       { key: "orders", labelFa: "فروشگاه و سفارش‌ها", status: "pending" as const, stage: "۶" },
       { key: "reports", labelFa: "گزارش‌های جامع", status: "pending" as const, stage: "۱۰" },

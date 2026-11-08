@@ -133,3 +133,32 @@ List state (page, sort, filters, search `q`) lives in the URL via `nuqs`-style p
 shareable/permalinkable views; form drafts (long case assessments) autosave server-side
 per user, not in URLs. Pagination resets on filter change; deep links re-run the exact
 scoped query.
+
+---
+
+## Stage 3 additions (implemented 2026-11-09)
+
+**Office (permission-gated pages, sidebar wired into groups «خیرین و حامیان», «کمک‌های
+مالی و کمپین‌ها», «مالی», «گزارش‌ها»):**
+
+| Route | Permission | Content |
+|---|---|---|
+| `/office/donors` · `/office/donors/{id}` | `donor.view` (+`donor.update`, `donor.segment.manage` inside) | donor registry, totals, history, interactions, segments, anonymity switch |
+| `/office/donations` · `/office/donations/{id}` | `donation.view` (+create/allocate/refund/receipt perms surface actions) | list + office recording dialog; detail = transactions, allocation ledger, refunds, receipt |
+| `/office/allocations` | `donation.allocation.manage` | append-only allocation ledger browser |
+| `/office/campaigns` · `/office/campaigns/{id}` | `campaign.view` (+create/update/publish/close) | cards with live progress; detail = workflow actions, cover upload, case links |
+| `/office/sponsors` · `/office/sponsors/{id}` | `sponsorship.view` (+manage/installment/document perms) | sponsor profile, representatives (one-time setup token), contracts, installments, documents, donation history |
+| `/office/recurring` | `recurring.view` (+`recurring.manage`) | plan table, charge runner, pause/resume/cancel |
+| `/office/reports/donations` | `report.view` | 7 report kinds (period/campaign/case/retention/recurring/corporate/restriction) |
+| `/office/reconciliations` | `finance.reconciliation.run` | gateway mismatch report + batch closing |
+
+**Public:**
+
+| Route | Access | Content |
+|---|---|---|
+| `/donate` | public (guests welcome) | donation form (general/campaign, presets, guest identity, anonymous toggle) + active campaign cards + recent supporters |
+| `/pay/{authority}` | public | sandbox hosted payment page «بانک آینده‌نگر» (labeled test mode) |
+| `/donate/result?authority=…` | public | server-truth polling result page (never trusts frontend claims) |
+| `/account/donations` | public session (`donation.own.view`) | donor portal: totals, history, receipts, supported targets, notification preferences |
+| `/account/recurring` | public session | recurring plans: create/pause/resume/cancel, amount edit, charge history |
+| `/account/sponsorship` | public session scoped by sponsor UserRole | sponsor portal: contracts progress, installments, documents download, representatives, donation history |

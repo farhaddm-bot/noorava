@@ -192,7 +192,56 @@ All verified by `scripts/stage2_verify.mjs` (92 checks).
 | `POST /api/v1/cases/{id}/assistance` | `assistance.propose` |
 | `POST /api/v1/assistance/{id}/approve` | `assistance.approve` |
 
-### Donations, Campaigns, Sponsorship (Stage 4)
+### 6.3 Shipped — Stage 3 (donations, payments, campaigns, sponsorship)
+
+All verified by `scripts/stage3_verify.mjs` (115 checks). Public intent/callback endpoints
+are session-less by design; portal endpoints are public-portal sessions; office endpoints
+carry the listed permission. `Idempotency-Key` header on payment intent replays the
+original intent (no duplicate donation).
+
+**Payments (D-018 — the only path to `verified`):**
+
+| Method & path | AuthZ | Notes |
+|---|---|---|
+| `POST /api/v1/public/donations/intent` 🔓 | none (guest or public session) | validates campaign/case targets; creates Donation(pending)+PaymentTransaction; returns `/pay/{authority}` |
+| `GET /api/v1/payments/callback` 🔓 | HMAC signature | gateway→merchant return; idempotent; amount-mismatch & forged signatures audited; 303 → `/donate/result` |
+| `POST /api/v1/payments/sandbox/{authority}/complete` 🔓 (sandbox only) | CSRF + sandbox-enabled | documented harness: signs a callback and runs the real verification pipeline |
+| `GET /api/v1/public/donations/status/{authority}` 🔓 | none | server-truth polling for the result page |
+
+**Public portal:**
+
+| Method & path | AuthZ | Notes |
+|---|---|---|
+| `GET /api/v1/public/campaigns` 🔓 | none | active public campaigns + allocation-truth progress + `?supporters=` (anonymous gifts unattributed) |
+| `GET /api/v1/public/me/donations` | `donation.own.view` | totals, history, receipts, supported targets (portal-isolated) |
+| `GET/POST /api/v1/public/me/recurring` · `GET/PATCH/POST …/{id}/actions` | public session (+`recurring.own.manage`) | create/pause/resume/cancel own plans; charge history |
+| `GET /api/v1/public/me/sponsorship` · `GET …/documents/{docId}` | scoped `sponsorship.own.view` | strictly filtered by UserRole sponsor scope |
+| `GET/PATCH /api/v1/public/me/notification-preferences` | public session | per-kind×channel matrix |
+
+**Office — donors & donations:**
+
+| Method & path | AuthZ |
+|---|---|
+| `GET /api/v1/office/donors` · `GET/PATCH /office/donors/{id}` · `POST …/interactions` · `POST/DELETE …/segments` | `donor.view` / `donor.update` / `donor.segment.manage` |
+| `GET/POST /api/v1/office/donor-segments` | `donor.view` / `donor.segment.manage` |
+| `GET/POST /api/v1/office/donations` · `GET /office/donations/{id}` · `POST …/receipt` | `donation.view` / `donation.create` (office recording = evidence-based, verified at entry) / `donation.receipt.issue` |
+| `GET/POST /api/v1/office/refunds` · `POST /office/refunds/{id}/actions` | `donation.refund.propose` / `.approve` (SoD) / `finance.reconciliation.run` (process) |
+| `GET/POST /api/v1/office/allocations` · `POST /office/allocations/{id}/reverse` | `donation.allocation.manage` (append-only ledger, D-017) |
+
+**Office — campaigns, recurring, sponsorship:**
+
+| Method & path | AuthZ |
+|---|---|
+| `GET/POST /api/v1/office/campaigns` · `GET/PATCH …/{id}` · `POST …/{id}/actions` · `POST …/{id}/cover` · `POST/DELETE …/{id}/cases` | `campaign.view/create/update/publish/close` per action (D-019) |
+| `GET /api/v1/office/recurring` · `POST …/run` · `POST …/{id}/actions` | `recurring.view` / `recurring.manage` (sandbox-fail-next hook: `payment.gateway.manage`) |
+| `GET/POST /api/v1/office/sponsors` · `GET/PATCH …/{id}` · `POST …/representatives` · `DELETE …/representatives/{repId}` | `sponsorship.view` / `sponsorship.manage` (rep invite returns a one-time password-set token once) |
+| `POST /api/v1/office/sponsors/{id}/contracts` · `POST /office/sponsor-contracts/{id}/actions` | `sponsorship.manage` (activate SoD ≠ creator) / `installment.manage` (generate-installments) |
+| `POST /api/v1/office/sponsor-installments/{id}/actions` | `installment.manage` (pay → verified corporate donation + receipt; idempotent guard) |
+| `GET/POST /api/v1/office/sponsors/{id}/documents` · `GET /office/sponsor-documents/{docId}` | `sponsorship.view` / `sponsorship.document.manage` (private storage) |
+| `GET /api/v1/office/reports/donations?kind=…` | `report.view` + `donation.view` (period/campaign/case/retention/recurring/corporate/restriction) |
+| `GET/POST /api/v1/office/reconciliations` | `finance.reconciliation.run` (report + close batch) |
+
+### Donations, Campaigns, Sponsorship (Stage 4) — superseded by §6.3
 | Method & path | Permission |
 |---|---|
 | `POST /api/v1/donations` 🔒 | `donation.create` (office intake; `Idempotency-Key` required) |

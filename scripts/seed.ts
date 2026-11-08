@@ -9,6 +9,7 @@
 import { PrismaClient } from "@prisma/client";
 import { randomUUID, createHash } from "node:crypto";
 import { hash, Algorithm } from "@node-rs/argon2";
+import { toJalali } from "../src/lib/jalali";
 
 const db = new PrismaClient();
 
@@ -146,6 +147,15 @@ const PERMISSIONS: Array<[string, string, string]> = [
   // Support cases (Stage 2 additions)
   ["case.update", "case", "Edit case fields and drive workflow transitions"],
   ["case.assess", "case", "Record social/document/financial assessments"],
+  // Donors & fundraising (Stage 3 additions)
+  ["donor.view", "donation", "View donor profiles, giving history and interactions"],
+  ["donor.update", "donation", "Edit donor profiles, communication preferences and segments"],
+  ["donor.segment.manage", "donation", "Create/edit donor segments and memberships"],
+  ["donation.refund.propose", "donation", "Propose refunds of verified donations (SoD: not approver)"],
+  ["donation.refund.approve", "donation", "Approve/reject refund proposals (SoD: not proposer)"],
+  ["recurring.view", "donation", "View recurring donation plans and their charge history"],
+  ["recurring.manage", "donation", "Manage recurring plans: pause/resume/cancel/run charges"],
+  ["sponsorship.document.manage", "sponsorship", "Upload/manage corporate sponsor documents (private storage)"],
   // Public portal capabilities (public family)
   ["account.own.view", "public", "Use own account area"],
   ["donation.own.view", "public", "View own donations and receipts"],
@@ -177,6 +187,7 @@ const INTERNAL_ROLES: Array<{
       "production.view", "order.view", "shipment.view", "ledger.view", "finance.report.view",
       "report.view", "org.view", "employee.view", "content.view", "contactmessage.view",
       "helprequest.view", "payment.gateway.manage", "datarequest.manage",
+      "donor.view", "recurring.view",
     ]),
   },
   {
@@ -195,6 +206,7 @@ const INTERNAL_ROLES: Array<{
       "finance.report.export", "report.view", "report.export", "transparency.publish",
       "org.view", "department.manage", "employee.view", "content.view", "content.publish",
       "contactmessage.view", "helprequest.view", "session.revoke",
+      "donor.view", "donation.refund.approve", "recurring.view", "sponsorship.document.manage",
     ]),
   },
   {
@@ -221,6 +233,8 @@ const INTERNAL_ROLES: Array<{
       "expense.create", "expense.pay", "finance.reconciliation.run", "finance.report.view",
       "finance.report.export", "order.view", "order.refund.approve", "report.view", "campaign.view",
       "org.view", "employee.view", "product.view",
+      "donor.view", "donor.update", "donor.segment.manage", "donation.refund.propose",
+      "donation.refund.approve", "recurring.view", "recurring.manage", "sponsorship.document.manage",
     ]),
   },
   {
@@ -231,6 +245,7 @@ const INTERNAL_ROLES: Array<{
       "donation.receipt.issue", "donation.export", "ledger.view", "finance.transaction.create",
       "expense.create", "expense.pay", "finance.reconciliation.run", "finance.report.view",
       "finance.report.export", "order.view", "report.view", "helprequest.view",
+      "donor.view", "donor.update", "donation.refund.propose", "recurring.view",
     ]),
   },
   {
@@ -318,6 +333,7 @@ const INTERNAL_ROLES: Array<{
       "contactmessage.manage", "content.view", "content.create", "content.update", "faq.manage",
       "media.upload", "review.moderate", "campaign.view", "campaign.create", "campaign.update",
       "helprequest.view", "report.view", "user.view",
+      "donor.view", "donor.segment.manage",
     ]),
   },
   {
@@ -337,7 +353,7 @@ const INTERNAL_ROLES: Array<{
       "campaign.view", "sponsorship.view", "program.view", "product.view", "producer.view",
       "production.view", "inventory.view", "order.view", "shipment.view", "ledger.view",
       "finance.report.view", "org.view", "employee.view", "content.view", "helprequest.view",
-      "contactmessage.view",
+      "contactmessage.view", "donor.view", "recurring.view",
     ]),
   },
   {
@@ -465,6 +481,7 @@ async function main() {
     { email: "store@noorehsan.local", password: "NecStore!2026x", nameFa: "علی رضایی", role: "STORE_MANAGER", dept: "STORE", empNo: "EMP-0005" },
     { email: "auditor@noorehsan.local", password: "NecAudit!2026x", nameFa: "حسین توکلی", role: "AUDITOR", dept: "IT", empNo: "EMP-0006" },
     { email: "worker@noorehsan.local", password: "NecWorker!2026x", nameFa: "زهرا نوری", role: "SOCIAL_WORKER", dept: "WELFARE", empNo: "EMP-0007" },
+    { email: "comm@noorehsan.local", password: "NecComm!2026x", nameFa: "نگار سلیمی", role: "COMMUNICATION_MANAGER", dept: "PR", empNo: "EMP-0008" },
   ];
   for (const member of demoTeam) {
     const exists = await db.user.findUnique({ where: { email: member.email } });
@@ -561,6 +578,19 @@ async function main() {
     ["consent_kind", "marketing", "اطلاع‌رسانی تبلیغاتی", 3],
     ["consent_kind", "photography", "تصویربرداری و انتشار", 4],
     ["consent_kind", "other", "سایر", 5],
+    // Stage 3 — donations & sponsorship vocabularies
+    ["donation_channel", "online_gateway", "درگاه پرداخت اینترنتی", 1],
+    ["donation_channel", "bank_transfer", "کارت به کارت / حواله بانکی", 2],
+    ["donation_channel", "pos", "کارت‌خوان (حضوری)", 3],
+    ["donation_channel", "cash", "نقدی (صندوق)", 4],
+    ["donation_channel", "in_kind", "کمال غیرنقدی", 5],
+    ["donation_channel", "recurring_auto", "کمک مستمر (دربانکی)", 6],
+    ["donation_channel", "other", "سایر", 7],
+    ["sponsor_document_kind", "contract", "قرارداد", 1],
+    ["sponsor_document_kind", "license", "مجوز رسمی", 2],
+    ["sponsor_document_kind", "report", "گزارش پیشرفت", 3],
+    ["sponsor_document_kind", "receipt", "رسید پرداخت", 4],
+    ["sponsor_document_kind", "other", "سایر", 5],
   ];
   for (const [family, code, labelFa, sortOrder] of LOOKUPS) {
     await db.lookupValue.upsert({
@@ -588,6 +618,12 @@ async function main() {
     ],
     ["cases.approval_threshold_toman", 20_000_000, "Estimated cost above which CEO (L2) approval is required"],
     ["cases.default_priority", "medium", "Default case priority"],
+    // Stage 3 — fundraising configuration
+    ["donations.sandbox_gateway_enabled", true, "Sandbox gateway «بانک آینده‌نگر» adapter enabled (no real money, D-018)"],
+    ["recurring.max_failures", 3, "Consecutive failed charges before a plan is paused automatically"],
+    ["recurring.retry_days", 3, "Days to wait before retrying a failed recurring charge"],
+    ["campaigns.milestone_percents", [50, 80, 100], "Campaign progress milestones that notify the owner"],
+    ["donations.public_attribution", true, "Show donor names on public supporter lists (individual opt-out respected)"],
   ];
   for (const [key, value, description] of settings) {
     await db.systemSetting.upsert({
@@ -660,6 +696,313 @@ async function main() {
     }
   }
   console.log("demo beneficiaries ensured (3)");
+
+  // 10. Stage 3 demo fundraising data (real rows, documented, removable).
+  //     Codes use the 9-series so the live generators (max+1) continue after them.
+  const jyNow = toJalali(now.getUTCFullYear(), now.getUTCMonth() + 1, now.getUTCDate())[0];
+  const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000);
+  const daysAhead = (n: number) => new Date(now.getTime() + n * 86_400_000);
+
+  async function ensureDonorProfile(firstName: string, lastName: string, phone: string, isAnonymous: boolean): Promise<string> {
+    let person = await db.person.findUnique({ where: { phone } });
+    if (!person) {
+      person = await db.person.create({
+        data: {
+          firstName, lastName, phone,
+          preferredChannel: "sms", verificationStatus: "verified", registrationSource: "campaign",
+          dedupKey: `demo-donor:${randomUUID()}`,
+          relations: { create: [{ kind: "donor" }] },
+          consents: { create: [{ kind: "data_processing", granted: true, recordedById: admin!.id }] },
+        },
+      });
+    }
+    const existing = await db.donorProfile.findUnique({ where: { personId: person.id } });
+    if (existing) return existing.id;
+    const count = await db.donorProfile.count();
+    const dp = await db.donorProfile.create({
+      data: {
+        personId: person.id,
+        donorCode: `DON-${String(90001 + count).padStart(5, "0")}`,
+        isAnonymousPublic: isAnonymous,
+        communicationPrefsJson: JSON.stringify({ channels: ["sms", "email"] }),
+      },
+    });
+    return dp.id;
+  }
+
+  const donor1 = await ensureDonorProfile("محسن", "صادقی", "09120000000", false); // portal account exists from §6
+  const donor2 = await ensureDonorProfile("لیلا", "اکبری", "09122220000", false);
+  const donor3 = await ensureDonorProfile("خیر", "ناشناس (نمونه)", "09123330000", true);
+  console.log("demo donor profiles ensured (3)");
+
+  const seg = await db.donorSegment.upsert({
+    where: { nameFa: "حامیان ثابت (نمونه)" },
+    create: { nameFa: "حامیان ثابت (نمونه)", description: "خیرین با کمک مستمر یا بیش از دو پرداخت", createdById: admin!.id },
+    update: {},
+  });
+  for (const d of [donor1, donor2]) {
+    await db.donorSegmentMember.upsert({
+      where: { segmentId_donorProfileId: { segmentId: seg.id, donorProfileId: d } },
+      create: { segmentId: seg.id, donorProfileId: d, addedById: admin!.id },
+      update: {},
+    });
+  }
+
+  const commUser = await db.user.findUnique({ where: { email: "comm@noorehsan.local" } });
+  const campOwner = commUser?.id ?? admin!.id;
+  const campaignActive = await db.campaign.findUnique({ where: { campaignNo: `CAMP-${jyNow}-901` } });
+  const campaignId = campaignActive?.id ?? (
+    await db.campaign.create({
+      data: {
+        campaignNo: `CAMP-${jyNow}-901`,
+        titleFa: "کمپین درمان همراهان نور",
+        descriptionFa: "تأمین هزینه درمان و داروی خانوارهای تحت حمایت — هر کمک، امید یک خانواده است.",
+        coverImagePath: "/images/rose.png",
+        goalAmountToman: 500_000_000,
+        startAt: daysAgo(30),
+        endAt: daysAhead(60),
+        status: "active",
+        visibility: "public",
+        targetAudience: "عموم خیرین",
+        donationOptionsJson: JSON.stringify([500_000, 1_000_000, 2_000_000, 5_000_000]),
+        termsFa: "مبالغ جمع‌شده صرف هزینه‌های درمان خانوارهای مصوب کمیته حمایتی می‌شود.",
+        ownerUserId: campOwner,
+        approvedAt: daysAgo(31),
+        publishedAt: daysAgo(30),
+        createdById: admin!.id,
+      },
+    })
+  ).id;
+  // approval bookkeeping for the demo campaign (CEO approves, comm owns — SoD-safe)
+  if (!campaignActive) {
+    const ceoUser = await db.user.findUnique({ where: { email: "ceo@noorehsan.local" } });
+    if (ceoUser) await db.campaign.update({ where: { id: campaignId }, data: { approvedByUserId: ceoUser.id } });
+  }
+
+  const campaignDraft = await db.campaign.findUnique({ where: { campaignNo: `CAMP-${jyNow}-902` } });
+  if (!campaignDraft) {
+    await db.campaign.create({
+      data: {
+        campaignNo: `CAMP-${jyNow}-902`,
+        titleFa: "کمپین جهیزیه عروس‌های نور (پیش‌نویس)",
+        descriptionFa: "کمک به تهیه جهیزیه دختران تحت حمایت واجد شرایط — در حال تدوین محتوا.",
+        goalAmountToman: 300_000_000,
+        startAt: daysAhead(20),
+        endAt: daysAhead(110),
+        status: "draft",
+        visibility: "public",
+        ownerUserId: campOwner,
+        createdById: admin!.id,
+      },
+    });
+  }
+  console.log("demo campaigns ensured (2)");
+
+  // Demo verified donations + transactions + receipts + allocations
+  const gatewayDonations: Array<{
+    no: string; donorProfileId: string; amount: number; campaign: boolean; anonymous: boolean; daysAgo: number;
+  }> = [
+    { no: `DN-${jyNow}-90001`, donorProfileId: donor1, amount: 5_000_000, campaign: true, anonymous: false, daysAgo: 25 },
+    { no: `DN-${jyNow}-90002`, donorProfileId: donor2, amount: 2_000_000, campaign: true, anonymous: false, daysAgo: 20 },
+    { no: `DN-${jyNow}-90003`, donorProfileId: donor3, amount: 1_000_000, campaign: true, anonymous: true, daysAgo: 15 },
+    { no: `DN-${jyNow}-90004`, donorProfileId: donor1, amount: 3_000_000, campaign: false, anonymous: false, daysAgo: 10 },
+    { no: `DN-${jyNow}-90005`, donorProfileId: donor2, amount: 10_000_000, campaign: false, anonymous: false, daysAgo: 5 },
+  ];
+  let receiptSeq = 90001;
+  for (const d of gatewayDonations) {
+    const exists = await db.donation.findUnique({ where: { donationNo: d.no } });
+    if (exists) continue;
+    const donatedAt = daysAgo(d.daysAgo);
+    const donation = await db.donation.create({
+      data: {
+        donationNo: d.no,
+        donorProfileId: d.donorProfileId,
+        type: d.campaign ? "campaign" : "general",
+        restriction: d.campaign ? "campaign" : "unrestricted",
+        campaignId: d.campaign ? campaignId : null,
+        isMonetary: true,
+        amountToman: d.amount,
+        channel: "online_gateway",
+        isAnonymous: d.anonymous,
+        status: "verified",
+        gatewayName: "nec_sandbox",
+        donatedAt,
+        verifiedAt: donatedAt,
+      },
+    });
+    const person = (await db.donorProfile.findUnique({ where: { id: d.donorProfileId } }))!.personId;
+    const p = await db.person.findUnique({ where: { id: person } });
+    await db.donationReceipt.create({
+      data: {
+        receiptNo: `RC-${jyNow}-${String(receiptSeq++).padStart(5, "0")}`,
+        donationId: donation.id,
+        amountToman: d.amount,
+        donorLabelFa: d.anonymous ? "خیر ناشناس" : `${p!.firstName} ${p!.lastName}`,
+        issuedAt: donatedAt,
+      },
+    });
+    await db.paymentTransaction.create({
+      data: {
+        donationId: donation.id,
+        gateway: "nec_sandbox",
+        authority: `sbx-${randomUUID()}`,
+        idempotencyKey: `seed-${d.no}`,
+        amountToman: d.amount,
+        status: "success",
+        referenceNo: `SBX${String(d.daysAgo)}${String(90000 + receiptSeq)}`,
+        initiatedAt: donatedAt,
+        expiresAt: new Date(donatedAt.getTime() + 15 * 60_000),
+        completedAt: donatedAt,
+        verifiedAt: donatedAt,
+      },
+    });
+    if (d.campaign) {
+      await db.donationAllocation.create({
+        data: { donationId: donation.id, kind: "allocation", targetType: "campaign", campaignId, amountToman: d.amount, note: "تخصیص خودکار کمپین (seed)" },
+      });
+    }
+  }
+  // A manually allocated unrestricted gift + an office bank-transfer gift + in-kind
+  if (!(await db.donation.findUnique({ where: { donationNo: `DN-${jyNow}-90006` } }))) {
+    const dn6 = await db.donation.create({
+      data: {
+        donationNo: `DN-${jyNow}-90006`, donorProfileId: donor1, type: "general", restriction: "unrestricted",
+        isMonetary: true, amountToman: 8_000_000, channel: "bank_transfer", status: "verified",
+        donatedAt: daysAgo(8), verifiedAt: daysAgo(8), verifiedById: admin!.id, createdById: admin!.id,
+        note: "واریز به حساب خیریه — شماره پیگیری ۱۲۳۴۵۶",
+      },
+    });
+    await db.donationReceipt.create({
+      data: { receiptNo: `RC-${jyNow}-${String(receiptSeq++).padStart(5, "0")}`, donationId: dn6.id, amountToman: 8_000_000, donorLabelFa: "محسن صادقی", issuedAt: daysAgo(8), issuedById: admin!.id },
+    });
+    await db.donationAllocation.create({
+      data: { donationId: dn6.id, kind: "allocation", targetType: "campaign", campaignId, amountToman: 5_000_000, createdById: admin!.id, note: "سهم کمپین درمان (seed)" },
+    });
+  }
+  if (!(await db.donation.findUnique({ where: { donationNo: `DN-${jyNow}-90007` } }))) {
+    await db.donation.create({
+      data: {
+        donationNo: `DN-${jyNow}-90007`, donorProfileId: donor2, type: "in_kind", restriction: "unrestricted",
+        isMonetary: false, amountToman: 0, inKindDescription: "۵ بسته مواد غذایی", inKindValueToman: 4_500_000,
+        channel: "in_kind", status: "verified", donatedAt: daysAgo(6), verifiedAt: daysAgo(6), verifiedById: admin!.id, createdById: admin!.id,
+      },
+    });
+  }
+  if (!(await db.donation.findUnique({ where: { donationNo: `DN-${jyNow}-90008` } }))) {
+    const dn8 = await db.donation.create({
+      data: {
+        donationNo: `DN-${jyNow}-90008`, donorProfileId: donor3, type: "general", restriction: "unrestricted",
+        isMonetary: true, amountToman: 700_000, channel: "online_gateway", status: "failed", gatewayName: "nec_sandbox",
+        donatedAt: daysAgo(3),
+      },
+    });
+    await db.paymentTransaction.create({
+      data: {
+        donationId: dn8.id, gateway: "nec_sandbox", authority: `sbx-${randomUUID()}`,
+        idempotencyKey: `seed-${dn8.donationNo}`, amountToman: 700_000, status: "failed",
+        failureReason: "user_abandoned", initiatedAt: daysAgo(3),
+        expiresAt: new Date(daysAgo(3).getTime() + 15 * 60_000), completedAt: daysAgo(3),
+      },
+    });
+  }
+  console.log("demo donations ensured (8)");
+
+  // Recurring plan for donor 1
+  if (!(await db.recurringDonationPlan.findUnique({ where: { planNo: `RDP-${jyNow}-9001` } }))) {
+    const donor1Profile = await db.donorProfile.findUnique({ where: { id: donor1 } });
+    const donor1User = await db.user.findUnique({ where: { phone: "09120000000" } });
+    await db.recurringDonationPlan.create({
+      data: {
+        planNo: `RDP-${jyNow}-9001`, donorProfileId: donor1, userId: donor1User?.id ?? admin!.id,
+        amountToman: 500_000, frequency: "monthly", dayOfMonth: 15, restriction: "unrestricted",
+        status: "active", startOn: daysAgo(60), nextChargeAt: daysAhead(12),
+        providerRef: `sbx-mandate-${randomUUID().slice(0, 8)}`,
+      },
+    });
+  }
+  console.log("demo recurring plan ensured (1)");
+
+  // Corporate sponsor + representative portal account + contract + installments
+  let sponsor = await db.corporateSponsor.findUnique({ where: { sponsorCode: "SPO-9001" } });
+  if (!sponsor) {
+    sponsor = await db.corporateSponsor.create({
+      data: {
+        sponsorCode: "SPO-9001", nameFa: "شرکت پارس‌آینده (نمونه)", nameEn: "Pars Ayandeh Co. (Demo)",
+        legalType: "شرکت سهامی خاص", registrationNo: "1099001234", economicCode: "411234567890",
+        legalNationalId: "14003567890", website: "https://pars-ayandeh.example", phone: "02188776655",
+        email: "csr@pars-ayandeh.example", address: "تهران، ونک",
+        notes: "حامی سازمانی برنامه درمان — قرارداد سالانه", createdById: admin!.id,
+      },
+    });
+  }
+  const repPhone = "09124440000";
+  let repPerson = await db.person.findUnique({ where: { phone: repPhone } });
+  if (!repPerson) {
+    repPerson = await db.person.create({
+      data: {
+        firstName: "فرهاد", lastName: "قاسمی", phone: repPhone, email: "rep@noorehsan.local",
+        preferredChannel: "email", verificationStatus: "verified", registrationSource: "office",
+        dedupKey: `demo-rep:${randomUUID()}`,
+        relations: { create: [{ kind: "corporate_representative" }] },
+      },
+    });
+  }
+  let repUser = await db.user.findUnique({ where: { email: "rep@noorehsan.local" } });
+  if (!repUser) {
+    repUser = await db.user.create({
+      data: { personId: repPerson.id, email: "rep@noorehsan.local", phone: repPhone, displayNameFa: "فرهاد قاسمی", status: "active" },
+    });
+    await db.credential.create({ data: { userId: repUser.id, passwordHash: await hash("NecSponsor!2026x", ARGON_OPTS) } });
+    await db.userRole.create({
+      data: { userId: repUser.id, roleId: roleIds.get("CORPORATE_SPONSOR")!, scopeType: "sponsor", scopeId: sponsor.id },
+    });
+  }
+  await db.sponsorRepresentative.upsert({
+    where: { sponsorId_personId: { sponsorId: sponsor.id, personId: repPerson.id } },
+    create: { sponsorId: sponsor.id, personId: repPerson.id, userId: repUser.id, titleFa: "مدیر روابط عمومی", isPrimary: true, invitedAt: daysAgo(40) },
+    update: { userId: repUser.id },
+  });
+  const contract = await db.sponsorContract.findUnique({ where: { contractNo: `CTR-${jyNow}-9001` } });
+  const contractId = contract?.id ?? (
+    await db.sponsorContract.create({
+      data: {
+        contractNo: `CTR-${jyNow}-9001`, sponsorId: sponsor.id,
+        titleFa: "قرارداد حمایتی برنامه درمان ۱۴۰۵", description: "پرداخت ماهانه ۱۵۰ میلیون تومان به برنامه درمان",
+        totalCommittedToman: 600_000_000, status: "active", signedAt: daysAgo(35),
+        startsOn: daysAgo(35), endsOn: daysAhead(90),
+        createdById: admin!.id, approvedById: (await db.user.findUnique({ where: { email: "ceo@noorehsan.local" } }))!.id, approvedAt: daysAgo(34),
+      },
+    })
+  ).id;
+  for (let i = 1; i <= 4; i++) {
+    const dueOn = new Date(daysAgo(35).getTime() + i * 30 * 86_400_000);
+    const inst = await db.sponsorInstallment.upsert({
+      where: { contractId_seq: { contractId, seq: i } },
+      create: {
+        contractId, seq: i, dueOn, amountToman: 150_000_000,
+        status: i === 1 ? "paid" : "pending", paidAt: i === 1 ? daysAgo(33) : null,
+      },
+      update: {},
+    });
+    if (i === 1 && !inst.donationId && !(await db.donation.findUnique({ where: { donationNo: `DN-${jyNow}-90009` } }))) {
+      const corpDon = await db.donation.create({
+        data: {
+          donationNo: `DN-${jyNow}-90009`, sponsorId: sponsor.id, type: "corporate", restriction: "campaign",
+          campaignId, isMonetary: true, amountToman: 150_000_000, channel: "bank_transfer",
+          status: "verified", donatedAt: daysAgo(33), verifiedAt: daysAgo(33), verifiedById: admin!.id,
+          createdById: admin!.id, note: "قسط اول قرارداد CTR-1405-9001",
+        },
+      });
+      await db.donationReceipt.create({
+        data: { receiptNo: `RC-${jyNow}-${String(receiptSeq++).padStart(5, "0")}`, donationId: corpDon.id, amountToman: 150_000_000, donorLabelFa: "شرکت پارس‌آینده (نمونه)", issuedAt: daysAgo(33), issuedById: admin!.id },
+      });
+      await db.donationAllocation.create({
+        data: { donationId: corpDon.id, kind: "allocation", targetType: "campaign", campaignId, amountToman: 150_000_000, createdById: admin!.id, note: "قسط اول قرارداد (seed)" },
+      });
+      await db.sponsorInstallment.update({ where: { id: inst.id }, data: { donationId: corpDon.id } });
+    }
+  }
+  console.log("demo sponsor + contract ensured (1)");
 
   console.log(`== Stage 1 seed: done at ${now.toISOString()} ==`);
 }

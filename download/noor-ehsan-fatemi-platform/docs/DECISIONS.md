@@ -304,3 +304,78 @@ proposer≠approver are enforced in services with regression tests.
 
 **Consequences:** Workflow changes are one diff + tests; category additions need no deploy;
 all transitions write append-only history + audit events.
+
+---
+
+## D-017 — Allocations are the single funding truth (append-only ledger)
+
+**Date:** 2026-11-09 (Stage 3) · **Status:** Accepted
+
+**Context:** Donations are restricted (case/campaign/program) or unrestricted; the owner
+requires transparent allocation, over-allocation prevention, partial allocation and a full
+history of allocations/adjustments/reversals, tracked *separately* from payment
+transactions. Case `collectedAmountToman` was deliberately left at zero in Stage 2 until
+donations linked.
+
+**Decision:** `DonationAllocation` is an **append-only signed ledger**: positive rows
+allocate, negative rows reverse; nothing is ever updated or deleted. `Σ rows per donation ≤
+donation.amount − refunded` is enforced transactionally (partial allocations natural).
+Downstream balances are *derived*: `SupportCase.collectedAmountToman` and campaign
+collected figures are recomputed from `Σ rows per target` — never independently incremented.
+Eligibility follows the donation's restriction tag (case-restricted → only its case;
+campaign-restricted → only its campaign; program → Stage 5; unrestricted → any active
+target or general pool). Restricted gifts auto-allocate fully on gateway verification
+(system rows, `createdById = null`); unrestricted funds are allocated deliberately by
+finance (`donation.allocation.manage`). Refund processing is blocked while any allocation
+row is active.
+
+**Consequences:** full audit trail by construction; recompute is idempotent; campaign
+progress and case funding milestones are computed at the same choke point; reports
+(collected-by-campaign / by-case) read one source of truth. Verified by
+`stage3_verify.mjs` §4–5.
+
+---
+
+## D-018 — Payment abstraction with a signed sandbox gateway; provider-token recurring
+
+**Date:** 2026-11-09 (Stage 3) · **Status:** Accepted
+
+**Context:** No real PSP credentials exist yet (OD-01). The owner's STAGE 3 forbids
+treating frontend success as proof of payment, requires idempotent callback handling and
+forbids storing card credentials while still demanding a reliable recurring mechanism.
+
+**Decision:** `src/modules/donations/gateway.ts` defines the PSP seam (initiate → hosted
+page → signed callback → server-side verify). The only adapter today is the documented
+sandbox gateway «بانک آینده‌نگر» (`nec_sandbox`): authority tokens, HMAC-SHA256 signed
+callbacks (`NEC_SANDBOX_SECRET`), amount-mismatch detection, TTL expiry and an explicit
+sandbox completion harness. **Only** a signature-valid callback moves
+`PaymentTransaction → success` and `Donation → verified`; duplicate/replayed callbacks are
+no-ops; forged or mismatched callbacks are audited. Recurring plans store ONLY an opaque
+`providerRef` mandate token (never card data); charges mint normal donations that pass
+through the same verification pipeline, with retry after `recurring.retry_days` and
+auto-pause after `recurring.max_failures` consecutive failures. A real PSP implements the
+same contract without touching domain services.
+
+**Consequences:** test mode is honest and clearly labeled («محیط آزمایشی — بدون پول
+واقعی»); swapping providers is one adapter; the frontend can never confirm a payment.
+Verified by `stage3_verify.mjs` §2–3 and §6.
+
+---
+
+## D-019 — Campaign lifecycle: approval before publication, owner ≠ publisher (SoD)
+
+**Date:** 2026-11-09 (Stage 3) · **Status:** Accepted
+
+**Context:** The owner mandates 8 campaign statuses with approval before publication and
+separation-of-duties culture across the platform (Stage 2 SoD pairs).
+
+**Decision:** workflow map `draft → pending_approval → scheduled|active → paused →
+completed|cancelled → archived` (reject returns to draft) lives as a typed constant.
+`campaign.publish` is a distinct permission from `campaign.create/update`, and the service
+rejects approval by the campaign owner even if they hold the permission (double lock).
+Lifecycle sweeps are lazy (scheduled→active at `startAt`; active→completed at `endAt` or
+goal-reached, detected by the allocation milestone hook D-017). Closing verbs
+(complete/cancel/archive) require `campaign.close`.
+
+**Consequences:** no campaign reaches the public donate page without a second-person
+decision; all transitions are audited (`campaign.*`) and regression-tested.

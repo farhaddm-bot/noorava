@@ -84,6 +84,31 @@ case.update/assess + sensitive (own scope) — **assigned-only case visibility**
 sensitive view, no document.view). `person.merge` is held only by SADMIN +
 SOCIAL_WORK_MANAGER.
 
+## 2.6 Stage 3 additions (implemented)
+
+New permission codes (family in parentheses): `donor.view/update` (donation),
+`donor.segment.manage` (donation), `donation.refund.propose` (donation),
+`donation.refund.approve` (donation), `recurring.view/manage` (donation),
+`sponsorship.document.manage` (sponsorship). Mappings: `FINANCE_MANAGER` donor.view/update
++ segments + refund.propose/**approve** + recurring.manage + sponsorship.document.manage;
+`FINANCE_OFFICER` donor.view/update + refund.propose + recurring.view (no approve — SoD);
+`CEO` donor.view + refund.approve + recurring.view + sponsorship.document.manage;
+`COMMUNICATION_MANAGER` donor.view + donor.segment.manage (campaign ownership);
+`SUPER_ADMIN`/`AUDITOR` donor.view + recurring.view (read-only, auditor stays read-only).
+
+**Stage 3 separation-of-duties pairs (service-enforced + regression-tested):**
+
+| Pair | Rule |
+|---|---|
+| `donation.refund.propose` ≠ `donation.refund.approve` | proposer cannot decide own refund |
+| campaign owner ≠ `campaign.publish` | owner cannot approve/publish own campaign (even with the permission) |
+| `SponsorContract.createdById` ≠ activator | creator cannot activate own contract |
+
+**Sponsor portal isolation:** `CORPORATE_SPONSOR` public role is scoped —
+`UserRole(scopeType="sponsor", scopeId=sponsor.id)` is the ONLY path to sponsor data;
+representative revocation deletes the scoped role immediately (verified §10
+stage3_verify).
+
 ## 3. Permission Registry & Matrix (internal roles)
 
 Legend: `●` full · `◐` scoped (see §5) · `○` read-only · `—` none.

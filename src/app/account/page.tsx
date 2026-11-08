@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { formatJalali } from "@/lib/jalali";
 import { unreadCount } from "@/modules/identity/notifications.service";
-import { Bell, ShieldCheck, UserRound, HeartHandshake } from "lucide-react";
+import { Bell, ShieldCheck, UserRound, HeartHandshake, RefreshCcw, Building2 } from "lucide-react";
 
 export const metadata: Metadata = { title: "نمای کلی حساب" };
 
@@ -24,6 +24,24 @@ export default async function AccountPage() {
   const unread = await unreadCount(actor.userId);
 
   const tiles = [
+    {
+      href: "/account/donations",
+      title: "کمک‌های من",
+      desc: "تاریخچه کمک، رسیدها و پرونده‌های حمایتی‌شده",
+      icon: HeartHandshake,
+    },
+    {
+      href: "/account/recurring",
+      title: "کمک مستمر",
+      desc: "طرح‌های ماهانه، توقف/ادامه و تاریخچه شارژ",
+      icon: RefreshCcw,
+    },
+    {
+      href: "/account/sponsorship",
+      title: "پرتال حامی سازمانی",
+      desc: "قراردادها، اقساط، اسناد و گزارش سازمان حامی",
+      icon: Building2,
+    },
     {
       href: "/account/profile",
       title: "پروفایل",
@@ -65,7 +83,7 @@ export default async function AccountPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {tiles.map((t) => (
           <Link key={t.href} href={t.href} className="group rounded-2xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
             <t.icon className="h-6 w-6 text-primary" />
@@ -83,8 +101,7 @@ export default async function AccountPage() {
           {formatJalali(new Date(), { withTime: true, withWeekday: true, monthName: true })}
           <div className="mt-3 rounded-xl bg-muted/60 p-3 text-xs leading-relaxed">
             <HeartHandshake className="mb-1 h-4 w-4 text-brand-accent" />
-            بخش‌های «کمک‌های من»، «سفارش‌های من» و «وضعیت پرونده» با تکمیل ماژول‌های مالی، فروشگاه و
-            پرونده‌ها (مراحل ۳ تا ۶ نقشه راه) به همین صفحه اضافه می‌شوند.
+            برای کمک آنلاین به صفحهٔ <a href="/donate" className="text-primary hover:underline">کمک مالی</a> مراجعه کنید؛ «سفارش‌های من» با ماژول فروشگاه (مرحله ۶) اضافه می‌شود.
           </div>
         </CardContent>
       </Card>

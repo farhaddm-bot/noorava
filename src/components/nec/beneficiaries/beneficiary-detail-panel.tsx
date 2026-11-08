@@ -12,7 +12,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StatusBadge } from "@/components/nec/shared/status-badge";
 import { DocumentsPanel } from "@/components/nec/shared/documents-panel";
 import { Loader2, Users, ClipboardList, GitBranch, History } from "lucide-react";
-import { formatJalali, formatMoney } from "@/lib/jalali";
+import { formatJalali } from "@/lib/jalali";
+import { formatMoney } from "@/lib/money";
 
 interface Detail {
   id: string;

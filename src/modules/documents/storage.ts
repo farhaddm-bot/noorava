@@ -94,3 +94,39 @@ export async function readPrivateDocument(storagePath: string): Promise<Buffer> 
   await stat(abs); // throws if missing
   return readFile(abs);
 }
+
+// ---------------------------------------------------------------------------
+// Public campaign cover images (Stage 3) — app-owned public bucket, same
+// magic-byte sniffing as private documents; never under the mirror's asset
+// families (/images, /custom) so the mirror stays untouched.
+// ---------------------------------------------------------------------------
+const PUBLIC_COVER_ROOT = join(process.cwd(), "public", "uploads", "covers");
+const COVER_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+
+export async function savePublicCover(file: File): Promise<{ storagePath: string; mimeType: string; sizeBytes: number }> {
+  if (file.size <= 0) throw new DocumentValidationError("Empty file", "فایل خالی است.");
+  if (file.size > COVER_MAX_BYTES) {
+    throw new DocumentValidationError(`Cover exceeds ${COVER_MAX_BYTES} bytes`, "حجم تصویر بیش از حد مجاز (۲ مگابایت) است.");
+  }
+  const buf = Buffer.from(await file.arrayBuffer());
+  const mime = sniffMime(buf);
+  if (!mime || !mime.startsWith("image/")) {
+    throw new DocumentValidationError("Cover must be an image", "تصویر جلد باید JPG/PNG/WEBP باشد.");
+  }
+  const ext = mime === "image/jpeg" ? "jpg" : mime === "image/png" ? "png" : "webp";
+  const key = `${new Date().getUTCFullYear()}/${randomUUID()}.${ext}`;
+  const abs = join(PUBLIC_COVER_ROOT, key);
+  await mkdir(dirname(abs), { recursive: true });
+  await writeFile(abs, buf);
+  return { storagePath: `/uploads/covers/${key}`, mimeType: mime, sizeBytes: buf.length };
+}
+
+export async function readPublicCover(storagePath: string): Promise<Buffer> {
+  const rel = storagePath.replace("/uploads/covers/", "");
+  if (rel.includes("..") || rel.startsWith("/")) {
+    throw new DocumentValidationError("Invalid cover path", "مسیر تصویر نامعتبر است.");
+  }
+  const abs = join(PUBLIC_COVER_ROOT, rel);
+  await stat(abs);
+  return readFile(abs);
+}

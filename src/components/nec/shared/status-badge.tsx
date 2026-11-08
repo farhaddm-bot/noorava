@@ -34,9 +34,17 @@ const MAPS: Record<string, Record<string, { label: string; cls: string }>> = {
     high: { label: "زیاد", cls: "bg-state-warning/10 text-state-warning" },
     urgent: { label: "فوری", cls: "bg-destructive/10 text-destructive" },
   },
+  donation: {
+    pending: { label: "در انتظار پرداخت", cls: "bg-state-warning/10 text-state-warning" },
+    verified: { label: "تأییدشده", cls: "bg-state-success/10 text-state-success" },
+    failed: { label: "ناموفق", cls: "bg-destructive/10 text-destructive" },
+    refunded: { label: "بازگشت‌شده", cls: "bg-state-info/10 text-state-info" },
+    partially_refunded: { label: "بازگشت جزئی", cls: "bg-state-info/10 text-state-info" },
+    cancelled: { label: "لغوشده", cls: "bg-muted text-muted-foreground" },
+  },
 };
 
-export function StatusBadge({ family, value, label }: { family: "beneficiary" | "case" | "priority"; value: string; label?: string }) {
+export function StatusBadge({ family, value, label }: { family: "beneficiary" | "case" | "priority" | "donation"; value: string; label?: string }) {
   const entry = MAPS[family]?.[value];
   return (
     <Badge className={`font-normal ${entry?.cls ?? "bg-muted"}`}>

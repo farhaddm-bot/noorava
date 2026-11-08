@@ -5,6 +5,120 @@
 
 ---
 
+## Stage 3 — Donors, Donations, Campaigns and Corporate Sponsorship ✅ COMPLETE
+
+**Date:** 2026-11-09 · **Per:** owner's STAGE 3 prompt (ROADMAP S4 scope minus the immutable
+ledger, which ships with the next stage prompt)
+
+### What was shipped
+
+1. **Donor management (§1):** `DonorProfile` persona over the registry Person (no duplicate
+   accounts — donor code `DON-#####`), lifetime/year totals computed from verified gifts,
+   one-time + recurring + anonymous donations, campaign participation, case-specific support,
+   auto-issued receipts, office-managed communication preferences, donor segments
+   (`DonorSegment`), interaction history riding the registry `InteractionLog`. Channels:
+   online gateway, bank transfer, POS, cash, in-kind, recurring-auto.
+2. **Donation types (§2):** general / case / campaign / recurring / corporate / in-kind with
+   an explicit `restriction` tag (unrestricted | case | campaign | program) and a hard
+   monetary vs non-monetary split (`isMonetary`; in-kind carries description + estimated
+   value and never enters money math or allocations).
+3. **Campaign management (§3):** full field set (cover image with magic-byte sniffed upload,
+   goal, dates, beneficiary-case links, target audience, preset donation options, visibility,
+   terms) and the 8-status lifecycle draft → pending_approval → scheduled/active → paused →
+   completed/cancelled → archived (D-019). Approval before publication enforced in the
+   service: publisher ≠ owner **even when the owner holds `campaign.publish`**. Lazy sweeps
+   (scheduled→active, active→completed at end-date or goal-reached). Collected/remaining
+   figures come from the allocation ledger — never frontend counters.
+4. **Donation processing (§4, D-018):** gateway abstraction with a documented sandbox
+   adapter «بانک آینده‌نگر» (authority token, hosted page, HMAC-SHA256 signed callback,
+   15-min TTL, amount-mismatch detection). **Only a signature-valid callback moves a donation
+   to `verified`**; duplicate/replayed callbacks are no-ops; forged callbacks are audited and
+   redirected as rejected; the result page polls server truth. Office-recorded gifts
+   (bank/POS/cash) are evidence-based verified-at-entry with actor audit. Receipts
+   auto-issue on verification (one per donation, anonymity honored). Refunds: propose →
+   approve (SoD proposer≠approver) → process (gateway reference; blocked while allocations
+   active; `refundedToman` + status recompute; original transaction marked reversed).
+5. **Allocation management (§5, D-017):** append-only **signed** ledger — positive rows
+   allocate, negative rows reverse; nothing is updated/deleted. Over-allocation is
+   transactionally impossible (`Σ rows ≤ amount − refunded`); partial allocations and
+   reversal-restores work; eligibility follows the restriction tag; restricted gifts
+   auto-allocate on verification (system rows); unrestricted funds allocated deliberately.
+   `SupportCase.collectedAmountToman` and campaign collected are **derived** (recompute +
+   funding-milestone notifications to case workers).
+6. **Recurring donations (§6):** monthly/weekly/daily plans with custom amounts, start/end,
+   pause/resume/cancel (own + office), provider-side mandate reference only (no card data —
+   D-018), charge runner that mints normal donations through the same verification pipeline,
+   retry after 3 days, auto-pause after 3 consecutive failures with donor notification.
+7. **Corporate sponsorship (§7):** sponsor legal profile (registration/economic/legal
+   national id), authorized representatives with one-time password-setup tokens,
+   contracts (draft → activate with creator≠activator SoD → complete/terminate),
+   generated installment schedules, installment payment → verified corporate donation +
+   receipt (idempotent guard), supported-case links, documents in private storage,
+   sponsorship milestone notifications (50%/100%).
+8. **Corporate sponsor portal (§8):** `/account/sponsorship` — org dashboard, contract
+   progress bars, installment tables, downloadable documents (scoped streaming), donation
+   history, representatives list. Access is exclusively `UserRole(scopeType="sponsor",
+   scopeId=…)`; revocation kills access immediately.
+9. **Donor portal (§9):** `/account/donations` (totals, history, receipts, supported
+   campaigns/cases, per-event notification preferences) and `/account/recurring` (plan
+   management + charge history). Anonymous public attribution everywhere
+   («خیر ناشناس»).
+10. **Notifications (§10):** preference-matrix dispatch (in-app + email/SMS abstractions via
+    `OutboundMessage`, console transport documented) for donation success/failure, recurring
+    failure/pause, campaign progress/completion (50/80/100% milestones), case funding
+    milestones, sponsorship milestones, refund updates.
+11. **Reporting (§11):** donations by period/campaign/case, donor retention, recurring
+    statistics, corporate contributions, restricted-vs-unrestricted (+ in-kind separated),
+    gateway reconciliation report + immutable closed batches, refund report.
+12. **Dashboards/nav:** finance/CEO/auditor dashboard cards flipped to live aggregates;
+    sidebar groups activated (خیرین، حامیان سازمانی، کمک‌های مالی، کمپین‌ها، کمک‌های
+    مستمر، تخصیص وجه، مغایرت‌گیری درگاه، گزارش‌های کمک‌های مالی); module-status card
+    updated honestly (ledger marked Stage 4).
+
+### Verification
+
+| Item | Result |
+|---|---|
+| Unit tests (`bun test`) | **51/51** (16 new: campaign workflow, recurring date math incl. month-clamp bug found & fixed, HMAC signatures, code generators, notification kinds, validators) |
+| Integration (`scripts/stage3_verify.mjs`) | **115/115** — guest+idempotent intent, sandbox payment page, signature-only verification, campaign collected recompute, duplicate/failure-after-success callbacks rejected, forged/unsigned callbacks rejected, allocation constraints (over/zero-balance/partial/reversal/eligibility/unverified), case collected linkage, recurring lifecycle (charge → 3 failures → auto-pause → notify → resume → cancel), anonymous attribution, donor portal isolation, beneficiary portal block, campaign SoD (owner/publisher + comm/publish perms), refund SoD + allocation guard + processing, sponsor rep onboarding (token → password → login), contract SoD + installments + double-pay guard, sponsor data isolation (rep1/rep2/donor/revoked), reports, reconciliation batch, audit coverage (9 action families), mirror regression |
+| Stage 1 regression | **51/51** still green |
+| Stage 2 regression | **92/92** still green |
+| Lint | 0 errors / 0 warnings |
+| Seed | idempotent (re-run safe); demo fixtures use 9-series codes so live generators continue after them |
+| Browser/mirror | mirror 200; `/donate` Persian RTL 200; office pages render for authorized roles (403-redirect for unauthorized — deny-by-default) |
+
+### Notable fixes found by verification
+
+- Dynamic-route `params` is a Promise in this Next version — 22 new routes now
+  `await ctx.params` (stage-2 pattern); caught by integration run.
+- `confirmPasswordReset` assumed an existing credential — rep onboarding (credential-less
+  users) now works via upsert (password-set token flow).
+- Campaign actions passed verbs where the workflow expects target statuses (pause→paused …).
+- Recurring monthly `nextChargeDate` skipped the current month — fixed + unit-tested.
+- `formatMoney` was imported from the wrong module in a Stage-2 panel (latent crash) — fixed.
+
+### Known limitations (explicit, non-blocking)
+
+- **Immutable financial ledger not yet built** (roadmap Stage 4): donations/allocations are
+  append-only, but the double-entry ledger, `LedgerEntry`/`ReversalEntry` and
+  `finance.transaction.*` approvals arrive with the owner's next prompt.
+- Sandbox gateway only (no real PSP — OD-01); console email/SMS transport (OD-04/OD-05);
+  rate limiter remains per-process (R-09).
+- Program-target allocations are structurally modeled and explicitly rejected until
+  empowerment programs ship (Stage 5); campaign supporters list shows recent gifts only.
+- Charge runner is invoked by the office (`recurring.manage`) / tests; a system cron
+  scheduler is a hardening-stage task (same entry point `runDueCharges`).
+- Demo fundraising fixtures (3 donors, sponsor + rep `rep@noorehsan.local /
+  NecSponsor!2026x`, 2 campaigns, 9 donations, 1 plan, contract CTR-…-9001) are seeded and
+  documented; removable before go-live.
+
+### Next stage
+
+**Stage 4 per the owner's next prompt** — expected: immutable financial ledger
+(`LedgerEntry`/`ReversalEntry`, finance approvals), per ROADMAP. Stage 3 code is frozen
+until then.
+
+---
 ## Stage 2 — People, Beneficiaries and Support Case Management ✅ COMPLETE
 
 **Date:** 2026-11-09 · **Per:** owner's STAGE 2 prompt (ROADMAP S3 scope)

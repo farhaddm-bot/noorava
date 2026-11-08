@@ -242,5 +242,9 @@ ledger.
   design baseline was authored — website analysis, 20 bounded contexts, initial database
   design with ER diagrams, complete RBAC matrix, API standards, navigation/routing spec,
   UI/UX architecture, security architecture, risk register, open decisions (D-010).
-- **Next stage: Stage 1 — Platform Foundation & Brand System.** Awaiting the owner's stage
-  prompt per PROJECT_MASTER_SPEC §14.
+- Stage 1 ✅ (owner's combined S1+S2, D-011), Stage 2 ✅ (owner's STAGE 2 = roadmap S3),
+  **Stage 3 ✅ (owner's STAGE 3 = donors, donations, campaigns & corporate sponsorship —
+  roadmap S4 scope minus the immutable ledger, which moves to Stage 4 with the owner's
+  next prompt)** — see `DEVELOPMENT_PROGRESS.md` for completion reports.
+- **Next stage: Stage 4 — per the owner's next stage prompt.** Stage 3 implementation is
+  frozen until then.

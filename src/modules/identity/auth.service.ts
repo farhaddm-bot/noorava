@@ -396,9 +396,12 @@ export async function confirmPasswordReset(token: string, newPassword: string, m
   const policyError = passwordPolicyError(newPassword);
   if (policyError) throw errors.validation(policyError, [{ field: "password", rule: "policy" }]);
   await db.$transaction(async (tx) => {
-    await tx.credential.update({
+    // upsert: credential-less accounts (e.g. sponsor representatives created by
+    // the office) set their FIRST password through this same token flow.
+    await tx.credential.upsert({
       where: { userId: row.userId! },
-      data: {
+      create: { userId: row.userId!, passwordHash: await hashPassword(newPassword) },
+      update: {
         passwordHash: await hashPassword(newPassword),
         failedAttempts: 0,
         lockedUntil: null,

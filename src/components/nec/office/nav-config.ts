@@ -46,16 +46,18 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "donors",
     labelFa: "خیرین و حامیان",
     items: [
-      { labelFa: "خیرین", permission: "donation.view", stage: 4 },
-      { labelFa: "حامیان سازمانی", permission: "sponsorship.view", stage: 4 },
+      { labelFa: "خیرین", href: "/office/donors", permission: "donor.view" },
+      { labelFa: "حامیان سازمانی", href: "/office/sponsors", permission: "sponsorship.view" },
     ],
   },
   {
     key: "donations",
     labelFa: "کمک‌های مالی و کمپین‌ها",
     items: [
-      { labelFa: "کمک‌های مالی", permission: "donation.view", stage: 4 },
-      { labelFa: "کمپین‌ها", permission: "campaign.view", stage: 4 },
+      { labelFa: "کمک‌های مالی", href: "/office/donations", permission: "donation.view" },
+      { labelFa: "کمپین‌ها", href: "/office/campaigns", permission: "campaign.view" },
+      { labelFa: "کمک‌های مستمر", href: "/office/recurring", permission: "recurring.view" },
+      { labelFa: "تخصیص وجه", href: "/office/allocations", permission: "donation.allocation.manage" },
     ],
   },
   {
@@ -89,7 +91,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { labelFa: "دفتر مالی", permission: "ledger.view", stage: 4 },
       { labelFa: "هزینه‌ها", permission: "expense.create", stage: 4 },
-      { labelFa: "مغایرت‌گیری", permission: "finance.reconciliation.run", stage: 4 },
+      { labelFa: "مغایرت‌گیری درگاه", href: "/office/reconciliations", permission: "finance.reconciliation.run" },
     ],
   },
   {
@@ -97,6 +99,7 @@ export const NAV_GROUPS: NavGroup[] = [
     labelFa: "گزارش‌ها",
     items: [
       { labelFa: "گزارش‌های حمایت", href: "/office/reports", permission: "report.view" },
+      { labelFa: "گزارش‌های کمک‌های مالی", href: "/office/reports/donations", permission: "report.view" },
       { labelFa: "گزارش‌های سازمانی", permission: "report.view", stage: 10 },
       { labelFa: "شفافیت", permission: "transparency.publish", stage: 10 },
     ],
@@ -146,7 +149,10 @@ export function breadcrumbsFor(pathname: string): Array<{ label: string; href?: 
     people: "دفتر اشخاص", beneficiaries: "همراهان نور",
     cases: "پرونده‌های حمایتی", households: "خانوارها",
     members: "اعضا", documents: "اسناد", tasks: "پیگیری‌ها",
-    reports: "گزارش‌های حمایت", duplicates: "مغایرت‌های احتمالی",
+    reports: "گزارش‌ها", duplicates: "مغایرت‌های احتمالی",
+    donors: "خیرین", donations: "کمک‌های مالی", campaigns: "کمپین‌ها",
+    sponsors: "حامیان سازمانی", recurring: "کمک‌های مستمر",
+    allocations: "تخصیص وجه", reconciliations: "مغایرت‌گیری درگاه",
     "403": "دسترسی غیرمجاز", "404": "یافت نشد",
   };
   let path = "/office";

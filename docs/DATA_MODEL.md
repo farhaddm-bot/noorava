@@ -791,3 +791,65 @@ uses `""` instead of NULL to keep the 4-column unique constraint effective in SQ
 uploadedById, …) are **logical** User references without DB FKs — keeps the User model
 free of ~15 back-relations; integrity is application-enforced and audited; (3) case
 `relatedCampaignId` is a plain string until Campaign ships (Stage 4).
+
+## 11. Physical Schema — M004 (Stage 3, implemented)
+
+> Migration `m004_donations_fundraising`. STAGE 3 scope: donor management, donation types,
+> payment processing, allocation ledger, campaigns, recurring plans, corporate sponsorship,
+> notification preferences, reconciliation. Financial rules per §3 and D-017/D-018.
+
+**New models (20):**
+
+| Model | Notes |
+|---|---|
+| `DonorProfile` | donor persona over registry Person (UQ personId — no duplicate accounts), donorCode `DON-#####`, isAnonymousPublic, communicationPrefsJson, givingNotes (internal) |
+| `DonorSegment` / `DonorSegmentMember` | manual segmentation v1 (reports add computed views) |
+| `CorporateSponsor` | legal persona: sponsorCode `SPO-####`, registrationNo/economicCode/legalNationalId (P2), status |
+| `SponsorRepresentative` | UQ(sponsorId, personId); userId links the portal account; status active/revoked |
+| `SponsorContract` | contractNo `CTR-1405-####`, totalCommittedToman, status draft/active/completed/terminated, approvedById (SoD ≠ creator) |
+| `SponsorContractCase` | supported cases (logical caseId ref) |
+| `SponsorInstallment` | UQ(contractId, seq) schedule; status pending/paid/overdue/cancelled; paid rows link donationId |
+| `SponsorDocument` | private storage (never public URLs), sponsor-prefixed keys |
+| `Campaign` | campaignNo `CAMP-1405-###`, goalAmountToman, startAt/endAt, 8-status lifecycle (D-019), visibility, donationOptionsJson, termsFa, ownerUserId, approvedByUserId (SoD), version |
+| `CampaignCase` | UQ(campaignId, caseId) |
+| `Donation` | donationNo `DN-1405-#####`; type general/case/campaign/recurring/corporate/in_kind; restriction unrestricted/case/campaign/program; **isMonetary distinguishes money from in-kind** (amountToman=0 + inKindDescription/inKindValueToman); channel online_gateway/bank_transfer/pos/cash/in_kind/recurring_auto/other; status pending/verified/failed/refunded/partially_refunded/cancelled; refundedToman; donor snapshots for guests |
+| `PaymentTransaction` | one row per gateway attempt: authority (UQ), idempotencyKey (UQ), amountToman, status initiated/redirected/success/failed/expired/reversed, referenceNo, redacted callbackPayloadJson, expiresAt (15 min TTL) |
+| `Refund` | proposed → approved/rejected (SoD proposer≠approver) → processed (gatewayReference); blocked while allocations active |
+| `DonationReceipt` | receiptNo `RC-1405-#####`, UQ donationId (one receipt per donation, auto-issued on verification), donorLabelFa honors anonymity |
+| `DonationAllocation` | **append-only signed ledger (D-017)**: kind allocation/reversal, targetType case/campaign/program/general_pool, signed amountToman; balances derived by Σ |
+| `RecurringDonationPlan` | planNo `RDP-1405-####`, frequency daily/weekly/monthly, providerRef (opaque mandate — never card data, D-018), status active/paused/cancelled/completed, failureCount, nextChargeAt, sandboxNextOutcome (documented test hook) |
+| `OutboundMessage` | email/SMS delivery abstraction log (console transport until OD-04/OD-05); kind, status queued/sent/failed |
+| `DonorNotificationPreference` | UQ userId; per-kind × per-channel matrix (JSON, validated) |
+| `ReconciliationBatch` | batchNo `RCB-1405-####`, period window, transaction/verified/failed/orphan counts, totals, mismatchesJson — closed batches are immutable records |
+
+**Code conventions:** `DN-1405-00001`, `RC-1405-00001`, `CAMP-1405-001`, `RDP-1405-0001`,
+`CTR-1405-0001`, `SPO-0001`, `DON-00001`, `RCB-1405-0001` (Jalali year segment, race-safe
+generators in `src/modules/codes.ts`).
+
+**ER fragment (implemented):**
+
+```mermaid
+erDiagram
+    Person ||--o| DonorProfile : "is"
+    DonorProfile ||--o{ Donation : gives
+    DonorProfile ||--o{ RecurringDonationPlan : mandates
+    CorporateSponsor ||--o{ SponsorContract : signs
+    CorporateSponsor ||--o{ Donation : gives
+    SponsorRepresentative }o--|| CorporateSponsor : "authorized for"
+    SponsorContract ||--o{ SponsorInstallment : "schedule"
+    Donation ||--o{ PaymentTransaction : "gateway attempts"
+    Donation ||--o{ DonationAllocation : "funding ledger (signed)"
+    Donation ||--o| DonationReceipt : receipt
+    Donation ||--o{ Refund : refunds
+    Campaign ||--o{ Donation : receives
+    Campaign ||--o{ DonationAllocation : funded-by
+    Campaign ||--o{ CampaignCase : supports
+    SupportCase ||--o{ DonationAllocation : funded-by
+    RecurringDonationPlan ||--o{ Donation : charges
+```
+
+**Deviations recorded:** case/campaign/program/sponsor targets on `Donation`,
+`DonationAllocation`, `CampaignCase`, `SponsorContractCase` are **logical** references
+(application-enforced, audited) consistent with the Stage 2 actor-column convention;
+`SupportCase.collectedAmountToman` is now maintained by the allocation recompute (Stage 2
+deferred note resolved).
