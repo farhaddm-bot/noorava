@@ -241,9 +241,10 @@ or with a new model.
 ## 14. Execution Protocol
 
 Work proceeds in sequential stages defined in `ROADMAP.md`. The owner sends a stage prompt;
-the team (assistant) executes that stage only, then stops and reports. Stage 0 (assessment +
-design baseline) and Stage 1 (core platform, authentication, RBAC and admin shell) are
-complete — see `DEVELOPMENT_PROGRESS.md`.
+the team (assistant) executes that stage only, then stops and reports. Stages 0–6 (assessment
++ design baseline, platform/identity, people/cases, fundraising, empowerment/commerce,
+finance/accounting, organization/HR/CMS/communication/monitoring) are complete — see
+`DEVELOPMENT_PROGRESS.md`.
 Questions answerable by inspecting the repository or website must not be asked. If a genuinely
 blocking technical decision exists, explain the alternatives and ask only the necessary
 question.

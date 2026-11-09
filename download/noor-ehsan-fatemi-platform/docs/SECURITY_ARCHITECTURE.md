@@ -128,3 +128,30 @@ strict-origin-when-cross-origin`, `X-Frame-Options: DENY` (office), minimal
 - Code review rule: any new route ships with its permission test in the same PR.
 - Penetration-style self-check (auth bypass, IDOR on opaque IDs, scope-filter bypass,
   upload bypass, replay) executed in Stage 11 before go-live sign-off.
+
+
+---
+
+## §14 Stage 6 security additions
+
+- **Write-only secrets (D-032):** settings marked `isSecret` in the code registry are
+  returned masked (`••••••••`) on EVERY read — including to `system.settings.manage`
+  holders — with only a `configured` flag; plaintext never re-crosses a read path and
+  changes are audited as facts (configured true/false), never values. Rotation = write a
+  new value.
+- **HR P3 boundary:** `Employee.baseSalaryToman` is stripped from list payloads and
+  masked on detail without `employee.salary.view`; each unmasked read writes
+  `employee.salary.viewed` audit. Salary values never enter the append-only employment
+  history (kind only). Employee documents stay in private storage with checksums.
+- **CMS publish SoD (D-031):** the author/last editor cannot approve or publish their own
+  revision; the public surface reads only published rows from `public-cms.service` —
+  drafts/archived are unreachable regardless of route bugs; editing a published page
+  demotes it to draft.
+- **Communication guardrails:** user preference matrices cannot mute the in-app channel;
+  provider transports log delivery state (attempts, provider response, error) rather than
+  swallowing failures; scheduled messages dispatch only via the authorized runner.
+- **Task actor rule:** only creator/assignee/escalation-target (or `task.close` holders)
+  drive status/priority; comments notify participants without leaking other users' data.
+- **Monitoring exposure:** `system.health.view` gates the whole console (auditor holds it
+  read-only); job runners require `monitor.job.run` and every run lands in `JobRun` with
+  actor attribution; backups are an ops-recorded log, not an execution surface.

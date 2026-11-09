@@ -197,3 +197,38 @@ scoped query.
 | `/office/shipments` | `shipment.view` | shipments + returns tabs |
 | `/office/store` | `store.dashboard.view` | §10 KPI dashboard (orders, sales, best-sellers, low stock, backlog, earnings, payouts, returns) |
 | `/office/revenue` | `revenue_policy.view` | policies (versions), entitlements, payouts |
+
+---
+
+## §11 Stage 6 routes (Organization, HR, Workflow, CMS, Communication, Config, Monitoring)
+
+Office pages live under `/office` behind `requireActorPage` + per-page permission
+(deny-by-default; unauthorized → 307 `/office/403`).
+
+| Route | Permission | Module |
+|---|---|---|
+| `/office/org` | org.view | Organization console (locations/teams/positions/policies/chart) |
+| `/office/employees` | employee.view | HR employees list (create gated `employee.manage`) |
+| `/office/employees/[id]` | employee.view | Employee detail (P3 salary masked; skills/history/trainings) |
+| `/office/tasks` | task.view | Task & workflow console (create/transition/comments/reminders/runners) |
+| `/office/calendar` | calendar.view | Calendar (Jalali presentation; events, RSVP, recurrence) |
+| `/office/content` | content.view | CMS console (pages workflow, FAQs, banners, testimonials, menus) |
+| `/office/communication` | notification.send | Communication center (templates/announcements/outbox/preferences) |
+| `/office/settings` | system.settings.manage | Protected settings (secrets write-only) |
+| `/office/monitoring` | system.health.view | Monitoring console (security/integrations/jobs/backups) |
+| `/office/admin` | admin.dashboard.view | Administration dashboard (configurable widgets) |
+
+**Sidebar IA changes (Stage 6):** new group «گردش کار و تقویم» (وظایف، تقویم سازمانی);
+«داشبورد مدیریتی» under پیشخوان; کارکنان under اشخاص now live; سازمان → ساختار سازمانی +
+ارتباطات; محتوا → مدیریت محتوا + پرسش‌های متداول; settings → پیکربندی سیستم live;
+سجل حسابرسی → پایش سیستم. All stage chips for S6 scopes removed; S7 (درخواست‌های کمک)
+stays disabled.
+
+**Public routes (CMS-rendered, RTL Persian, published-only):**
+
+| Route | Rendering | Notes |
+|---|---|---|
+| `/articles` | server component | published articles/news/success stories + CMS menu header |
+| `/articles/[slug]` | server component | detail + SEO metadata (`generateMetadata`); 404 unpublished |
+| `/p/[slug]` | server component | generic published pages (about-us …); 404 unpublished |
+| `/faq` | server component | active FAQs |

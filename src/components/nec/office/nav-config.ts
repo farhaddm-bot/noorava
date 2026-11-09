@@ -21,7 +21,10 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     key: "dashboard",
     labelFa: "پیشخوان",
-    items: [{ labelFa: "نمای کلی", href: "/office" }],
+    items: [
+      { labelFa: "نمای کلی", href: "/office" },
+      { labelFa: "داشبورد مدیریتی", href: "/office/admin", permission: "admin.dashboard.view" },
+    ],
   },
   {
     key: "people",
@@ -29,7 +32,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { labelFa: "دفتر اشخاص", href: "/office/people", permission: "person.view" },
       { labelFa: "کاربران", href: "/office/users", permission: "user.view" },
-      { labelFa: "کارکنان", permission: "employee.view", stage: 8 },
+      { labelFa: "کارکنان", href: "/office/employees", permission: "employee.view" },
     ],
   },
   {
@@ -40,6 +43,14 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelFa: "پرونده‌های حمایتی", href: "/office/cases", permission: "case.view" },
       { labelFa: "خانوارها", href: "/office/households", permission: "household.manage" },
       { labelFa: "درخواست‌های کمک", permission: "helprequest.view", stage: 7 },
+    ],
+  },
+  {
+    key: "workflow",
+    labelFa: "گردش کار و تقویم",
+    items: [
+      { labelFa: "وظایف", href: "/office/tasks", permission: "task.view" },
+      { labelFa: "تقویم سازمانی", href: "/office/calendar", permission: "calendar.view" },
     ],
   },
   {
@@ -114,16 +125,16 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "org",
     labelFa: "سازمان",
     items: [
-      { labelFa: "واحدهای سازمانی", permission: "org.view", stage: 8 },
-      { labelFa: "ارتباطات", permission: "contactmessage.view", stage: 9 },
+      { labelFa: "ساختار سازمانی", href: "/office/org", permission: "org.view" },
+      { labelFa: "ارتباطات", href: "/office/communication", permission: "notification.send" },
     ],
   },
   {
     key: "content",
     labelFa: "محتوا",
     items: [
-      { labelFa: "صفحات محتوا", permission: "content.view", stage: 9 },
-      { labelFa: "پرسش‌های متداول", permission: "faq.manage", stage: 9 },
+      { labelFa: "مدیریت محتوا", href: "/office/content", permission: "content.view" },
+      { labelFa: "پرسش‌های متداول", href: "/office/content?tab=faqs", permission: "faq.manage" },
     ],
   },
   {
@@ -132,7 +143,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { labelFa: "نقش‌ها و مجوزها", href: "/office/roles", permission: "user.view" },
       { labelFa: "دعوت‌نامه‌های کارکنان", href: "/office/invitations", permission: "user.manage" },
-      { labelFa: "پیکربندی سیستم", permission: "system.settings.manage", stage: 11 },
+      { labelFa: "پیکربندی سیستم", href: "/office/settings", permission: "system.settings.manage" },
     ],
   },
   {
@@ -141,6 +152,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { labelFa: "رویدادهای حسابرسی", href: "/office/audit", permission: "audit.view" },
       { labelFa: "پرتال بازرس مالی", href: "/office/audit-fin", permission: "finance.audit.view" },
+      { labelFa: "پایش سیستم", href: "/office/monitoring", permission: "system.health.view" },
     ],
   },
 ];
@@ -167,6 +179,12 @@ export function breadcrumbsFor(pathname: string): Array<{ label: string; href?: 
     products: "محصولات", "product-categories": "دسته‌ها",
     inventory: "انبار", orders: "سفارش‌ها", shipments: "ارسال و مرجوعی",
     returns: "مرجوعی‌ها", store: "پیشخوان فروشگاه", revenue: "سهیم‌سازی درآمد",
+    org: "ساختار سازمانی", employees: "کارکنان",
+    calendar: "تقویم سازمانی", content: "مدیریت محتوا",
+    communication: "ارتباطات", settings: "پیکربندی سیستم",
+    monitoring: "پایش سیستم", admin: "داشبورد مدیریتی",
+    locations: "نقاط حضور", teams: "تیم‌ها", positions: "پست‌های سازمانی",
+    policies: "مقررات سازمانی", trainings: "آموزش‌ها",
     "403": "دسترسی غیرمجاز", "404": "یافت نشد",
   };
   let path = "/office";

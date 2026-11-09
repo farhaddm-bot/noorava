@@ -132,3 +132,26 @@ These existing public-site concepts become first-class platform entities:
 | Return Request | درخواست مرجوعی | Customer-initiated return: requested→approved→received (restock)→refunded (earning reversal). |
 | Invoice | فاکتور | Auto-issued order invoice `INV-1405-#####` on payment verification. |
 | Storefront | فروشگاه | The real shop at `/shop` integrated with the public site (replaces the simulated mirror section). |
+
+
+---
+
+## Stage 6 terms
+
+| Term | FA | Definition |
+|---|---|---|
+| OrgLocation | نقطهٔ حضور | Branch/operational site; single foundation, multi-location ready (D-030) |
+| Team | تیم | Cross-functional group inside a department (+location, +lead) |
+| JobPosition | پست سازمانی | Titled position with level/family; assigned on the employee record |
+| OrgPolicy | مقررهٔ سازمانی | Versioned policy document; new version retires the previous |
+| Employee | پروندهٔ پرسنلی | HR master over the office account; separate from public profiles; salary P3 |
+| EmploymentHistoryEntry | سابقهٔ اشتغال | Append-only HR lifecycle events (salary values never stored) |
+| Task | وظیفه | Reusable internal task linked to any business entity (`TSK-…`), with escalation |
+| CalendarEvent | رویداد تقویم | Meetings/visits/schedules with recurrence and Jalali presentation |
+| ContentPage | صفحهٔ محتوا | CMS page/article/news/success story with the 6-step publish workflow (D-031) |
+| MessageTemplate | قالب پیام | Reusable SMS/email/in-app pattern with `{{placeholders}}` |
+| Announcement | اطلاعیهٔ داخلی | Internal broadcast to all/department/role audiences |
+| OutboundMessage | پیام خروجی | Delivery-tracked SMS/email record (scheduled/queued/sent/failed) |
+| JobRun | اجرای پیش‌کار | Background runner execution record (actor, status, result) |
+| BackupLog | سجل پشتیبان | Ops-recorded backup executions for auditability |
+| Widget entitlement | حق ابزارک | Permission-filtered dashboard widget availability (D-034) |

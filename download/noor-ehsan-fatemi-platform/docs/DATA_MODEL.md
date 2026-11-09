@@ -943,3 +943,43 @@ stay open (D-028); the public transparency surface reads only published snapshot
 payloads that passed the privacy scanner (D-029). Verified by `stage5_verify.mjs`
 (127 checks, incl. the published statement identity A = L + E + (I − X)) and
 `tests/unit/stage5.test.ts` (38 tests).
+
+---
+
+## §14 Stage 6 entities — Organization, HR, Tasks, Calendar, CMS, Communication, Monitoring
+
+**Integrity notes:** task numbers `TSK-1405-####` (namespace distinct from production
+`PTK-`), calendar events `EVT-1405-####`, trainings `TRN-1405-####`. Money-free module —
+the only integer-Toman field is `Employee.baseSalaryToman` (P3). Append-only: 
+`EmploymentHistoryEntry` and `OrgPolicy` versions (retire, never edit).
+
+| Entity | Key constraints / semantics |
+|---|---|
+| `OrgLocation` | code UQ; isPrimary single-row invariant (previous primary auto-demoted); timezone default Asia/Tehran; referenced by teams/events/employees (future-branch ready, D-030 — NO multi-tenancy) |
+| `Team` | code UQ; departmentId + locationId (optional), leadUserId |
+| `JobPosition` | code UQ; level lookup (executive/manager/supervisor/staff/volunteer), family lookup |
+| `OrgPolicy` | code+version (append-only); status draft/active/retired; new version retires the previous active with `effectiveTo` |
+| `Employee` | userId UQ (1:1 office account), personId → registry; positionId/departmentId/locationId; managerId self-relation (manager ≠ self); employmentType + status lifecycle probation/active/on_leave/suspended/terminated/resigned; contract kind/window; **`baseSalaryToman` P3** — masked without `employee.salary.view`, every unmasked read audited |
+| `EmployeeDocument` | private storagePath (never public URL), sniffed mime, checksum |
+| `EmployeeSkill` | UQ(employeeId, skill), level basic…expert |
+| `Training` / `TrainingParticipant` | code `TRN-1405-####` UQ; capacity guard + duplicate-enrollment 409; participant status enrolled/attended/completed/absent |
+| `EmploymentHistoryEntry` | append-only kind hired/promotion/transfer/department_change/status_change/salary_change/contract/termination; **salary values never persisted** (kind only, «***») |
+| `Task` | taskNo `TSK-1405-####` UQ; priority low/normal/high/urgent; status `todo → in_progress ⇄ blocked → done/cancelled` (TASK_FLOW map, done/cancelled terminal); assignee/creator/escalation-target actor rule (or `task.close`); escalationLevel ≤ configured max; relatedEntityType/Id/Label → SupportCase/FinancialTransaction/Order/Campaign/Program/Internal |
+| `TaskComment` / `TaskAttachment` / `TaskReminder` | comments notify creator+assignee (not self); attachments private storage; reminders run via `task_reminders` runner (sentAt marks delivery) |
+| `CalendarEvent` | eventNo `EVT-1405-####` UQ; kinds meeting/appointment/beneficiary_visit/follow_up/campaign/production/reminder/internal; startAt/endAt/allDay; recurrence none/daily/weekly/monthly with recurrenceUntil (≤90 occurrences expanded at create); relatedEntityType/Id |
+| `CalendarAttendee` | UQ(eventId, userId); response pending/accepted/declined (own RSVP only) |
+| `ContentPage` | slug UQ (Persian-safe slugify, «??? » → generated); kinds page/article/news/success_story; status `draft → in_review → approved → scheduled → published → archived` (CONTENT_FLOW; published→archived only); SoD: author/lastEditor cannot approve or publish (D-031); scheduledPublishAt (immediate when null); SEO title/description/keywords; version+1 per edit (published edit → draft) |
+| `Faq` / `Banner` / `Testimonial` | FAQs active+sortOrder; banners placement windows (startsAt/endsAt); testimonials pending/approved/published/rejected with reviewer |
+| `NavMenu` / `NavMenuItem` | key UQ (public_main/public_footer); items ordered, active-only on public read |
+| `MessageTemplate` | code UQ dotted (`donation.success.sms`); channel sms/email/in_app; subject/body patterns with `{{placeholders}}` (dedup-extracted); version+1 per edit |
+| `Announcement` | audience all/department/role + ref; status draft → published (fan-out) → archived; pinned = high priority |
+| `OutboundMessage` (+Stage 6 columns) | status scheduled/queued/sent/failed; priority; scheduledFor (dispatch runner promotes due rows); templateCode snapshot; providerMessageId; attempts counter — full delivery tracking |
+| `UserNotificationPreference` | userId UQ; per-event-kind channel matrix overriding `notifications.defaults` (in-app never muted) |
+| `JobRun` | jobKind (recurring_charges/message_dispatch/task_escalation/task_reminders/cms_sweep/ledger_sync/campaign_sweep); status running → success/failed; resultJson/error; triggeredBy (user id or system) |
+| `BackupLog` | ops-recorded executions (db_full/db_incremental/files_full); storage label, size, checksum, status — makes off-app backups auditable |
+| `UserDashboardPrefs` | userId UQ; ordered widget keys — filtered through permission entitlement on write AND read (D-034) |
+
+**Notification model evolution:** `Notification` gained `priority` (normal/high/urgent),
+`eventKind` and `deliveryMessageId` (OutboundMessage linkage for email/sms channels);
+`OutboundMessage` gained scheduled/priority/template/provider columns. Old indexes kept;
+new `(status, scheduledFor)` and `eventKind` indexes.

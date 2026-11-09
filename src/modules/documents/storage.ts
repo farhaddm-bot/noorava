@@ -44,7 +44,7 @@ export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 /** Validate + persist an uploaded file; returns metadata for the DB row. */
 export async function savePrivateDocument(
   file: File,
-  scope: "people" | "cases" | "beneficiaries",
+  scope: "people" | "cases" | "beneficiaries" | "employees" | "tasks",
 ): Promise<StoredDocument> {
   if (file.size <= 0) {
     throw new DocumentValidationError("Empty file", "فایل خالی است.");
@@ -103,6 +103,7 @@ export async function readPrivateDocument(storagePath: string): Promise<Buffer> 
 const PUBLIC_IMAGE_ROOTS = {
   covers: join(process.cwd(), "public", "uploads", "covers"),
   products: join(process.cwd(), "public", "uploads", "products"),
+  media: join(process.cwd(), "public", "uploads", "media"),
 } as const;
 export type PublicImageRoot = keyof typeof PUBLIC_IMAGE_ROOTS;
 const IMAGE_MAX_BYTES = 2 * 1024 * 1024; // 2 MB

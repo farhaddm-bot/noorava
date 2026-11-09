@@ -1,0 +1,688 @@
+     1→     1→# DEVELOPMENT PROGRESS — Noor Ehsan Fatemi Charity Management System
+     2→     2→
+     3→     3→> Living document. Each stage appends its completion report here (owner reads this first when
+     4→     4→> a new session starts). Newest first.
+     5→     5→
+     6→     6→---
+     7→     7→
+     8→     8→## Stage 5 — Finance, Accounting and Financial Transparency ✅ COMPLETE
+     9→     9→
+    10→    10→**Date:** 2026-11-09 · **Per:** owner's STAGE 5 prompt (12 modules). Builds directly on the
+    11→    11→Stage 3 payment/allocation domain, Stage 4 producer ledger & store revenue (D-020…D-024)
+    12→    12→and delivers the general double-entry finance module the earlier reports deferred.
+    13→    13→
+    14→    14→### What was shipped
+    15→    15→
+    16→    16→1. **Financial architecture (§1):** the eleven mandated concepts are separate models and
+    17→    17→   separate services — `PaymentTransaction` (Stage 3), `Donation`, `DonationAllocation`,
+    18→    18→   `Expense`-family transactions, `SupportDisbursement`, `Order`/`OrderItem` sales
+    19→    19→   revenue, `ProducerEntitlement`/`ProducerPayout`, `Refund`, `BankStatementLine`,
+    20→    20→   `FinancialTransaction`+`LedgerEntry` (accounting), and 11 report kinds. Nothing is
+    21→    21→   interchangeable; every posting carries `(refType, refId, refNo)` traceability back to
+    22→    22→   its source record. Double-entry implemented per **D-025**: every posted
+    23→    23→   `FinancialTransaction` has balanced `LedgerEntry` sides (debitToman Σ = creditToman Σ,
+    24→    24→   enforced in `postOnce`), integer Toman minor units everywhere (`amountToman: Int`),
+    25→    25→   **no floating-point money anywhere**.
+    26→    26→2. **Chart of accounts (§2):** configurable hierarchical `FinanceAccount` tree (code
+    27→    27→   prefixes, `parentAccountId`, five classifications asset/liability/equity/income/
+    28→    28→   expense, `normalSide`, `kind`, leaf-only posting via `isPostable`); seeded 37-account
+    29→    29→   CoA (1010 banks, 1021 cash, 1030 gateway clearing, 2100 producer payable, 2201–2203
+    30→    30→   restricted funds, 3100 net assets, 4101+ income, 5100+ expenses). `AccountingPeriod`
+    31→    31→   with open/closing/closed lifecycle, overlap rejection (409), close validation and
+    32→    32→   **posting into a closed period is refused**.
+    33→    33→3. **Financial transactions (§3):** `FinancialTransaction` supports all seven kinds
+    34→    34→   (income | expense | transfer | refund | adjustment | payment | disbursement) with
+    35→    35→   unique `FTX-1405-#####` reference, date, integer amount, currency `IRT`, description,
+    36→    36→   source/destination labels, category (lookup), related entity (`refType/refId/refNo`),
+    37→    37→   supporting documents (`FinanceDocument`, private storage + checksum), creator,
+    38→    38→   approver(s), status machine `draft → pending_approval → approved|rejected → posted →
+    39→    39→   reversed` and a full `TransactionEvent` audit history. Posted originals are immutable;
+    40→    40→   **reversal = a new mirror transaction** linked by `reversedByTxnId` (D-025).
+    41→    41→4. **Approval workflows (§4):** configurable policy stored in `SystemSetting`
+    42→    42→   (`finance.approval_policy`: per-kind thresholds, low-value single approval, high-value
+    43→    43→   two-level chain CEO at L2); `requiredApprovals()` computes the level set per
+    44→    44→   transaction; **creator can never approve their own transaction** and the same
+    45→    45→   approver cannot sign twice (service + DB guards, verified); sensitive kinds
+    46→    46→   (`adjustment`, `refund` — `SENSITIVE_KINDS`) always require the full chain with audit trail.
+    47→    47→5. **Support disbursement (§5):** `SupportDisbursement` `DSB-1405-####` executes APPROVED
+    48→    48→   assistance — installments (`installmentNo/installmentCount`, scheduled dates), payee
+    49→    49→   snapshot, payment method (bank_transfer/cash/pos), bank reference, receipt number,
+    50→    50→   approval (SoD: creator ≠ approver ≠ payer), and a transactional **over-payment guard**:
+    51→    51→   Σ(pending+approved+paid) ≤ approved assistance balance (rejection verified in
+    52→    52→   integration). Paying posts the ledger transaction (`postingKind=disbursement`) and
+    53→    53→   updates case paid/remaining amounts; reconciliation via bank reference.
+    54→    54→6. **Bank reconciliation (§6):** `BankAccount` (masked account/IBAN — full numbers never
+    55→    55→   stored), statement imports `BSI-1405-####` (CSV format documented in-module;
+    56→    56→   checksum-deduped), `BankStatementLine` matching by amount + date window + reference
+    57→    57→   number + bank identifier with suggested candidates; **manual-first reconciliation with
+    58→    58→   audit trail** (`matchRule`, matchedBy/At), re-match refusal, explicit `ignored` state;
+    59→    59→   **an unmatched line stays unmatched — never auto-invalidated** (STAGE 5 §6); book
+    60→    60→   balance vs statement delta surfaced on the dashboard.
+    61→    61→7. **Financial dashboard (§7):** `/office/finance` shows total income, total expenses,
+    62→    62→   donations, campaign funding, case disbursements, store revenue, producer liabilities,
+    63→    63→   bank balances, pending approvals and unreconciled counts — plus the mandated
+    64→    64→   distinction between **accounting balances (ledger), available cash (bank book minus
+    65→    65→   in-flight) and restricted funds (2201–2203 liability funds)**.
+    66→    66→8. **Transparency module (§8):** public `/transparency` page + `GET /api/v1/public/
+    67→    67→   transparency` render **only the currently published snapshot** (aggregate payload
+    68→    68→   re-scanned for privacy on every read) with **all nine mandated publication items** as
+    69→    69→   configurable scope flags: donation totals, expense totals, campaign financial
+    70→    70→   progress, case funding progress, income/expense summaries, summary financial
+    71→    71→   statements (A = L + E + I − X asserted), owner-curated audit-report entries
+    72→    72→   (`transparency.audit_reports` — nothing auto-exposed), store revenue, transaction
+    73→    73→   counts and the reporting period. No donor details, no beneficiary identities, no bank
+    74→    74→   numbers, no confidential documents — enforced by the whitelist scanner (D-029).
+    75→    75→9. **Transparency pipeline (§9):** `TransparencySnapshot` `TRS-1405-##` one-way workflow
+    76→    76→   `draft → validated → reviewed → approved → published → archived` — build (aggregate
+    77→    77→   engine) → validate (privacy scan + ledger balance gate) → review (CEO, SoD: creator
+    78→    78→   barred) → approve (CEO only) → publish (`transparency.publish`, publisher ≠ approver,
+    79→    79→   previous publication auto-archived = **history retained**). The public module reads
+    80→    80→   only published snapshot rows — never internal accounting tables.
+    81→    81→10. **Auditor portal (§10):** `/office/audit-fin` — read-only console (transactions with
+    82→    82→    entries/approvals, disbursements, statement lines, snapshot validation) + permitted
+    83→    83→    report export (`finance.report.export`) + `AuditFinding` `AFD-1405-##` workflow
+    84→    84→    (auditor records → finance acknowledges/resolves → auditor closes). Auditors hold **no
+    85→    85→    mutating finance permission**; transaction create/reverse are denied (verified).
+    86→    86→11. **Financial reports (§11):** all 11 kinds live under `GET /api/v1/office/finance/
+    87→    87→    reports?kind=…` with date/category filters, CSV export (`finance.report.export`) and
+    88→    88→    permission-gated access (`finance.report.view`): income statement, balance sheet
+    89→    89→    (asserts A = L + E), cash flow, donations, campaigns, expenses, case disbursements,
+    90→    90→    producer payouts, bank reconciliation, general ledger (totals balance) and period
+    91→    91→    comparison.
+    92→    92→12. **Testing (§12):** unit suite `tests/unit/stage5.test.ts` (38 tests) + integration
+    93→    93→    `scripts/stage5_verify.mjs` (**127 checks**) — accounting integrity, double-entry
+    94→    94→    balancing, allocation/posting consistency (idempotent sync), approval policies + SoD,
+    95→    95→    reversals, refunds, bank reconciliation, publication permissions (privacy scanner +
+    96→    96→    public API denials) — see Verification.
+    97→    97→
+    98→    98→### Verification
+    99→    99→
+   100→   100→| Item | Result |
+   101→   101→|---|---|
+   102→   102→| Unit tests (`bun test`) | **163/163** (38 stage-5: double-entry balancing, approval policy thresholds/SoD, disbursement balance guard, CSV parser, privacy scanner incl. phone-shape precision + new §8 sections, workflow maps, code generators, posting-account ↔ CoA constants) |
+   103→   103→| Integration (`scripts/stage5_verify.mjs`) | **127/127** — posting sync (500 donation incomes) idempotent; restricted donation → liability fund credit; manual double-entry with configurable approval chain (creator barred, repeat signature barred, CEO L2); rejection flow; auditor read-only denials; reversal mirror keeps ledger balanced (−2M expense exact); disbursement lifecycle with SoD + over-payment refusal + case paid-amount update; bank import dedupe, candidate matching, manual match audit trail, unmatch, ignore, book-balance delta; guest checkout → revenue + producer accrual postings; refund contra-income posting (balanced); **all 11 reports** incl. A=L+E and GL balance; transparency full pipeline with SoD gates, public API exposure rules, statement identity A = L + E + (I − X), version archiving; auditor finding lifecycle; period close + closed-period posting refusal + overlap rejection; CoA tree + create/duplicate denials; 8 office pages render + 307 denials; mirror + `/shop` regression |
+   104→   104→| Stage 1–4 regression | **51/51 · 92/92 · 115/115 · 130/130** still green |
+   105→   105→| Lint | 0 errors / 0 warnings |
+   106→   106→| Build | `next build` ✓ compiled successfully (standalone output) |
+   107→   107→
+   108→   108→### Notable fixes found by verification
+   109→   109→
+   110→   110→- **Transparency pipeline was inoperable end-to-end:** `actOnSnapshot` looked actions up
+   111→   111→  in the status→status flow map (`TRANSPARENCY_FLOW["validate"]` = undefined →
+   112→   112→  "Unknown action"), so validate/review/approve/publish always failed. Fixed with an
+   113→   113→  explicit action→target-status map (`ACTION_TARGET_STATUS`) + `SnapshotAction` type;
+   114→   114→  the full 6-gate pipeline now runs green.
+   115→   115→- **Disbursement approve AND pay guards double-counted their own amount:** `reserved`
+   116→   116→  already contains the disbursement being decided (pending_approval/approved are part of
+   117→   117→  reserved), so requiring `remaining ≥ amount` demanded 2× headroom and refused
+   118→   118→  legitimate first installments on a fresh case (the approve fix surfaced the identical
+   119→   119→  latent bug in the pay guard on the next run). Both actions now check the case-level
+   120→   120→  commit: Σ committed excluding self + self ≤ approvedTotal.
+   121→   121→- **Privacy scanner false positive:** the generic phone-shape regex flagged public
+   122→   122→  campaign titles containing numeric artifacts (epoch-style test slugs, year numbers) —
+   123→   123→  tightened `PHONE_SHAPE` to real Iranian phone shapes (`09xx…`, `09xx xxxxxxx`,
+   124→   124→  `+98…`) while every genuine mobile/landline still trips the gate (unit tests pin both
+   125→   125→  directions).
+   126→   126→- **Public statement figures** are signed by account normal side over the same status
+   127→   127→  set as the dashboard (posted + reversed — reversed pairs cancel completely), so the
+   128→   128→  published summary satisfies assets = liabilities + net assets + income − expenses
+   129→   129→  exactly; clamping to zero (first attempt) silently broke the identity.
+   130→   130→- **Verify-script idempotency:** period-closing tests now query existing periods and
+   131→   131→  pick the newest unused historical year (uid-modulo colliding across runs caused 409
+   132→   132→  overlap). Refund fixture selection now requires a donation that already has a posted
+   133→   133→  income posting (the posting bridge deliberately declines to post a refund against an
+   134→   134→  unposted donation — audit-consistency rule, documented in `posting.service.ts`).
+   135→   135→  Suite header documents the elevated rate-limit env for verification runs.
+   136→   136→
+   137→   137→### Known limitations (explicit, non-blocking)
+   138→   138→
+   139→   139→- Statement import supports the documented CSV format (`parseStatementCsv`); OFX/XLSX
+   140→   140→  parsers are stubs behind the same import seam until the bank is chosen (OD-01 family).
+   141→   141→- The posting sync back-fills in batches of 500 (oldest-first); brand-new donations are
+   142→   142→  posted by the payment flow immediately, so sync lag only matters for legacy imports.
+   143→   143→- Producer payout **bank file export** rides the producer-payout report CSV; a real bank
+   144→   144→  batch-file format arrives with the PSP/bank decisions.
+   145→   145→- Refund postings require an existing income posting (else the sync posts net — see
+   146→   146→  posting.service comment); a dedicated contra account per gateway clearing cycle is a
+   147→   147→  future refinement.
+   148→   148→- Real PSP/bank/SMS open decisions (OD-01…) unchanged; the sandbox gateway feeds the
+   149→   149→  same posting bridges a real provider will.
+   150→   150→
+   151→   151→### Next stage
+   152→   152→
+   153→   153→**Stage 6 per the owner's next prompt.** Stage 5 code is frozen until then.
+   154→   154→
+   155→   155→---
+   156→   156→
+   157→   157→## Stage 4 — Empowerment, Production, E-commerce, Inventory & Fulfillment ✅ COMPLETE
+   158→   158→
+   159→   159→**Date:** 2026-11-09 · **Per:** owner's STAGE 4 prompt (12 modules). Stage 3 report's
+   160→   160→expected "immutable ledger" scope landed as the append-only producer ledger (D-022); a
+   161→   161→general double-entry finance module stays a future stage.
+   162→   162→
+   163→   163→### What was shipped
+   164→   164→
+   165→   165→1. **Empowerment programs (§1):** 7 categories via `program_category` lookup
+   166→   166→   (vocational_training…business_development); full field set (objectives, audience,
+   167→   167→   eligibility, dates, capacity, budget, trainers via `ProgramTrainer`, documents in
+   168→   168→   private storage); 6-status lifecycle draft→active⇄paused→completed/cancelled→archived
+   169→   169→   with capacity guard at activation; lazy end-date sweep. Verified SoD-style validation
+   170→   170→   and Persian UI («توانمندسازی» group live in the sidebar).
+   171→   171→2. **Participants (§2):** enrollment of beneficiaries with duplicate (409) and capacity
+   172→   172→   guards, attendance (unique per session), skills, assessments (entry/midterm/final/
+   173→   173→   practical), certificates `CRT-…` (completion-gated, one per enrollment), employment
+   174→   174→   outcomes (referred/interviewed/employed/self_employed), production capability,
+   175→   175→   follow-up tasks with completion.
+   176→   176→3. **Production (§3):** workshops, work orders (`WO-…`, 6 states incl. quality_hold,
+   177→   177→   material+other costs), tasks assigned to producers (`PTK-…`, start/progress/submit/
+   178→   178→   approve/reject with producer notifications), QC inspections (fail/rework → quality
+   179→   179→   hold), material consumption through the inventory engine, finished-goods registration
+   180→   180→   (`production_output` movement, moving-average unit cost back-posted to the product).
+   181→   181→4. **Products (§4):** catalog with categories (seeded to the site's 10 shop categories),
+   182→   182→   kinds physical/handmade/made_to_order/limited_stock, SKU/slug, specs, weight/dimensions,
+   183→   183→   shipping notes, variants, bundles, bulk-pricing tiers, images (`/uploads/products`,
+   184→   184→   magic-byte sniffed), **publish SoD: the last editor cannot publish**, archive;
+   185→   185→   availability computed from live inventory; made-to-order lead times.
+   186→   186→5. **Producer revenue share (§5, D-021/D-022):** versioned policies (product → category →
+   187→   187→   producer → global resolution; lines must sum to 100%); every sale snapshots policy id/
+   188→   188→   version/percentages/basis; entitlement per order line with pending→approved→payable→
+   189→   189→   paid (+ reversed/adjusted) and append-only event history; **`ProducerLedgerEntry` is an
+   190→   190→   append-only signed ledger** — statements are Σ rows, balances never overwritten;
+   191→   191→   payouts are batches (finance creates, CEO approves — creator cannot approve, pay marks
+   192→   192→   entitlements paid and writes the negative entry). Return window guards payable.
+   193→   193→6. **E-commerce (§6, D-024):** the real storefront lives at `/shop` (catalog with search/
+   194→   194→   categories/sort/pagination, product pages with maker stories, persistent cart, checkout
+   195→   195→   with server-side repricing + shipping cost, order tracking) — integrated with the
+   196→   196→   public site's visual language; the frozen mirror stays untouched and its simulated shop
+   197→   197→   section is historical. Payments ride the Stage-3 gateway pipeline end-to-end.
+   198→   198→7. **Orders (§7):** the mandated 12-state lifecycle with a validated transition map +
+   199→   199→   full history; partial fulfillment via `OrderItem.fulfillStatus`; auto invoice
+   200→   200→   (`INV-…`) on verification; cancellation releases reservations; returns
+   201→   201→   (`RET-…`): customer files on own delivered order → approve → receive (restock via
+   202→   202→   `sale_return`) → refund (order refunded, producer earning reversed through the ledger).
+   203→   203→8. **Inventory (§8, D-023):** warehouses, storage locations, raw materials + finished
+   204→   204→   goods, receipts/issues/transfers/adjustments as documented operations fanning into an
+   205→   205→   append-only movement ledger with balanceAfter; **atomic conditional decrements** make
+   206→   206→   overselling impossible (proven by a parallel-checkout test); checkout reservations with
+   207→   207→   payment-window TTL; moving-average valuation report; reorder thresholds; negative stock
+   208→   208→   requires the explicit `inventory.allow_negative_stock` setting.
+   209→   209→9. **Shipping (§9):** methods (post/tipax/pickup seeded) with base+per-kg and free-over
+   210→   210→   costs computed server-side; shipments (`SHP-…`) with tracking numbers via a
+   211→   211→   `ShippingProvider` abstraction (manual carrier today — Iranian post/logistics plug in
+   212→   212→   later); shipment status mirrors onto orders (in_transit→shipped, delivered→delivered,
+   213→   213→   returned→returned).
+   214→   214→10. **Store dashboard (§10):** live KPIs — total/pending orders, sales, best-sellers,
+   215→   215→    low-stock, production backlog, producer earnings/pending payouts, open returns;
+   216→   216→    store-manager role cards flipped from "pending" to live aggregates.
+   217→   217→11. **Producer portal (§11):** `/account/producer` gated by `UserRole(PRODUCER,
+   218→   218→    scopeType="producer", scopeId)` + the `producers.portal_enabled` switch; one-time
+   219→   219→    password-set token on enable (same UX as sponsor reps); producers see ONLY their own
+   220→   220→    tasks/products/earnings/ledger; start/progress/submit actions feed the office review
+   221→   221→    flow; disable revokes the scoped role immediately.
+   222→   222→12. **Payments for orders (§4 of Stage 3 reused):** `PaymentTransaction` generalized
+   223→   223→    (D-020) — subject-aware callbacks keep signature→amount→idempotency→expiry semantics;
+   224→   224→    duplicate signed callbacks are `already_verified` no-ops; forged callbacks audited and
+   225→   225→    redirected as rejected; failed payments cancel the order and release reservations;
+   226→   226→    guest idempotency keys honored.
+   227→   227→
+   228→   228→### Verification
+   229→   229→
+   230→   230→| Item | Result |
+   231→   231→|---|---|
+   232→   232→| Unit tests (`bun test`) | **125/125** (23 new: order 12-state map, program/production lifecycles, shipping math, movement kinds, checkout Persian-digit validation, policy schema, producer-task schema, stage-4 code generator shapes) |
+   233→   233→| Integration (`scripts/stage4_verify.mjs`) | **130/130** — storefront catalog (drafts hidden), guest checkout + hosted payment page + signature-verified settlement, idempotent replay, forged + duplicate callbacks, auto invoice, payment failure → cancel + reservation release, 12-state transitions incl. invalid-transition rejection, role denials, shipment lifecycle consuming reservations, sale movements, entitlement math (70% snapshot per line), payout SoD + ledger, customer return → restock + refund + earning reversal, inventory over-issue rejection, receipt/adjustment/transfer, parallel-checkout oversell prevention (reserved ≤ onHand invariant), work orders/tasks/QC/finished goods, producer portal isolation (foreign task blocked; non-producer denied), program enrollment dup/capacity guards, attendance/assessment/certificate, product publish SoD, store dashboard aggregates, 13 audit action families, mirror regression |
+   234→   234→| Stage 1 regression | **51/51** still green |
+   235→   235→| Stage 2 regression | **92/92** still green |
+   236→   236→| Stage 3 regression | **115/115** still green (one fix: reconciliation report is now subject-aware for order transactions) |
+   237→   237→| Lint | 0 errors / 0 warnings |
+   238→   238→| Seed | idempotent; 9-series demo fixtures (workshop WSH-9001, producers PRC-9001..3 incl. portal account `producer@noorehsan.local / NecProduce!2026x`, 2 raw materials, 4 products, categories, shipping methods, default policy RSP-9001, program PRG-…-901 + 2 enrollments, inventory@/empower@ demo staff) |
+   239→   239→| Browser/mirror | mirror 200 with `#shop` intact; `/shop`, `/shop/[slug]`, `/shop/checkout` render 200; all 10 office pages render for authorized roles and 307-redirect for unauthorized (deny-by-default) |
+   240→   240→
+   241→   241→### Notable fixes found by verification
+   242→   242→
+   243→   243→- `reconciliationReport` (Stage 3) crashed on order-subject transactions
+   244→   244→  (`tx.donation.status` with null donation) — made subject-aware; stage-3 suite green again.
+   245→   245→- `nextCertificateNo` crashed when every enrollment certificate was NULL (max+1 parse on
+   246→   246→  null) — generator now filters non-null codes.
+   247→   247→- Enrollment duplicate check ran after the capacity guard (409 was masked by a 400) —
+   248→   248→  reordered so duplicates surface as conflicts first.
+   249→   249→- Publish SoD tightened: the creator who never handed off is also barred from publishing.
+   250→   250→- Concurrent-checkout acceptance asserts integrity invariants (≥1 winner, losers fail
+   251→   251→  loudly, reserved ≤ onHand) rather than a brittle exact win-count — SQLite's single-writer
+   252→   252→  lock makes exact counts scheduling-dependent (R-09).
+   253→   253→
+   254→   254→### Known limitations (explicit, non-blocking)
+   255→   255→
+   256→   256→- Variant-level inventory: variants carry SKU/price/weight; stock is tracked at product
+   257→   257→  level in v1 (variant-level balances are a hardening task).
+   258→   258→- Producer portal lacks a self-service registration — accounts are minted by the office
+   259→   259→  (one-time token), matching the sponsor-rep pattern.
+   260→   260→- Shipping provider is the manual console carrier (D-024 seam ready for پست/تیپاکس APIs);
+   261→   261→  no real PSP yet (OD-01) — the sandbox gateway simulates the PSP faithfully.
+   262→   262→- Payout execution records a reference + ledger entry; actual bank-file export for payout batches arrives with the finance stage.
+   263→   263→- Returns refund via recorded gateway reference (manual provider) — automated PSP
+   264→   264→  reversal hooks land with the real provider.
+   265→   265→- The mirror's `#shop` section remains the old localStorage simulation (frozen by D-003);
+   266→   266→  `/shop` is the real store. Optionally patching the homepage CTA to point at `/shop` is
+   267→   267→  a content decision for the owner.
+   268→   268→
+   269→   269→### Next stage
+   270→   270→
+   271→   271→**Stage 5 per the owner's next prompt.** Stage 4 code is frozen until then.
+   272→   272→
+   273→   273→---
+   274→   274→
+   275→   275→## Stage 3 — Donors, Donations, Campaigns and Corporate Sponsorship ✅ COMPLETE
+   276→   276→
+   277→   277→**Date:** 2026-11-09 · **Per:** owner's STAGE 3 prompt (ROADMAP S4 scope minus the immutable
+   278→   278→ledger, which ships with the next stage prompt)
+   279→   279→
+   280→   280→### What was shipped
+   281→   281→
+   282→   282→1. **Donor management (§1):** `DonorProfile` persona over the registry Person (no duplicate
+   283→   283→   accounts — donor code `DON-#####`), lifetime/year totals computed from verified gifts,
+   284→   284→   one-time + recurring + anonymous donations, campaign participation, case-specific support,
+   285→   285→   auto-issued receipts, office-managed communication preferences, donor segments
+   286→   286→   (`DonorSegment`), interaction history riding the registry `InteractionLog`. Channels:
+   287→   287→   online gateway, bank transfer, POS, cash, in-kind, recurring-auto.
+   288→   288→2. **Donation types (§2):** general / case / campaign / recurring / corporate / in-kind with
+   289→   289→   an explicit `restriction` tag (unrestricted | case | campaign | program) and a hard
+   290→   290→   monetary vs non-monetary split (`isMonetary`; in-kind carries description + estimated
+   291→   291→   value and never enters money math or allocations).
+   292→   292→3. **Campaign management (§3):** full field set (cover image with magic-byte sniffed upload,
+   293→   293→   goal, dates, beneficiary-case links, target audience, preset donation options, visibility,
+   294→   294→   terms) and the 8-status lifecycle draft → pending_approval → scheduled/active → paused →
+   295→   295→   completed/cancelled → archived (D-019). Approval before publication enforced in the
+   296→   296→   service: publisher ≠ owner **even when the owner holds `campaign.publish`**. Lazy sweeps
+   297→   297→   (scheduled→active, active→completed at end-date or goal-reached). Collected/remaining
+   298→   298→   figures come from the allocation ledger — never frontend counters.
+   299→   299→4. **Donation processing (§4, D-018):** gateway abstraction with a documented sandbox
+   300→   300→   adapter «بانک آینده‌نگر» (authority token, hosted page, HMAC-SHA256 signed callback,
+   301→   301→   15-min TTL, amount-mismatch detection). **Only a signature-valid callback moves a donation
+   302→   302→   to `verified`**; duplicate/replayed callbacks are no-ops; forged callbacks are audited and
+   303→   303→   redirected as rejected; the result page polls server truth. Office-recorded gifts
+   304→   304→   (bank/POS/cash) are evidence-based verified-at-entry with actor audit. Receipts
+   305→   305→   auto-issue on verification (one per donation, anonymity honored). Refunds: propose →
+   306→   306→   approve (SoD proposer≠approver) → process (gateway reference; blocked while allocations
+   307→   307→   active; `refundedToman` + status recompute; original transaction marked reversed).
+   308→   308→5. **Allocation management (§5, D-017):** append-only **signed** ledger — positive rows
+   309→   309→   allocate, negative rows reverse; nothing is updated/deleted. Over-allocation is
+   310→   310→   transactionally impossible (`Σ rows ≤ amount − refunded`); partial allocations and
+   311→   311→   reversal-restores work; eligibility follows the restriction tag; restricted gifts
+   312→   312→   auto-allocate on verification (system rows); unrestricted funds allocated deliberately.
+   313→   313→   `SupportCase.collectedAmountToman` and campaign collected are **derived** (recompute +
+   314→   314→   funding-milestone notifications to case workers).
+   315→   315→6. **Recurring donations (§6):** monthly/weekly/daily plans with custom amounts, start/end,
+   316→   316→   pause/resume/cancel (own + office), provider-side mandate reference only (no card data —
+   317→   317→   D-018), charge runner that mints normal donations through the same verification pipeline,
+   318→   318→   retry after 3 days, auto-pause after 3 consecutive failures with donor notification.
+   319→   319→7. **Corporate sponsorship (§7):** sponsor legal profile (registration/economic/legal
+   320→   320→   national id), authorized representatives with one-time password-setup tokens,
+   321→   321→   contracts (draft → activate with creator≠activator SoD → complete/terminate),
+   322→   322→   generated installment schedules, installment payment → verified corporate donation +
+   323→   323→   receipt (idempotent guard), supported-case links, documents in private storage,
+   324→   324→   sponsorship milestone notifications (50%/100%).
+   325→   325→8. **Corporate sponsor portal (§8):** `/account/sponsorship` — org dashboard, contract
+   326→   326→   progress bars, installment tables, downloadable documents (scoped streaming), donation
+   327→   327→   history, representatives list. Access is exclusively `UserRole(scopeType="sponsor",
+   328→   328→   scopeId=…)`; revocation kills access immediately.
+   329→   329→9. **Donor portal (§9):** `/account/donations` (totals, history, receipts, supported
+   330→   330→   campaigns/cases, per-event notification preferences) and `/account/recurring` (plan
+   331→   331→   management + charge history). Anonymous public attribution everywhere
+   332→   332→   («خیر ناشناس»).
+   333→   333→10. **Notifications (§10):** preference-matrix dispatch (in-app + email/SMS abstractions via
+   334→   334→    `OutboundMessage`, console transport documented) for donation success/failure, recurring
+   335→   335→    failure/pause, campaign progress/completion (50/80/100% milestones), case funding
+   336→   336→    milestones, sponsorship milestones, refund updates.
+   337→   337→11. **Reporting (§11):** donations by period/campaign/case, donor retention, recurring
+   338→   338→    statistics, corporate contributions, restricted-vs-unrestricted (+ in-kind separated),
+   339→   339→    gateway reconciliation report + immutable closed batches, refund report.
+   340→   340→12. **Dashboards/nav:** finance/CEO/auditor dashboard cards flipped to live aggregates;
+   341→   341→    sidebar groups activated (خیرین، حامیان سازمانی، کمک‌های مالی، کمپین‌ها، کمک‌های
+   342→   342→    مستمر، تخصیص وجه، مغایرت‌گیری درگاه، گزارش‌های کمک‌های مالی); module-status card
+   343→   343→    updated honestly (ledger marked Stage 4).
+   344→   344→
+   345→   345→### Verification
+   346→   346→
+   347→   347→| Item | Result |
+   348→   348→|---|---|
+   349→   349→| Unit tests (`bun test`) | **51/51** (16 new: campaign workflow, recurring date math incl. month-clamp bug found & fixed, HMAC signatures, code generators, notification kinds, validators) |
+   350→   350→| Integration (`scripts/stage3_verify.mjs`) | **115/115** — guest+idempotent intent, sandbox payment page, signature-only verification, campaign collected recompute, duplicate/failure-after-success callbacks rejected, forged/unsigned callbacks rejected, allocation constraints (over/zero-balance/partial/reversal/eligibility/unverified), case collected linkage, recurring lifecycle (charge → 3 failures → auto-pause → notify → resume → cancel), anonymous attribution, donor portal isolation, beneficiary portal block, campaign SoD (owner/publisher + comm/publish perms), refund SoD + allocation guard + processing, sponsor rep onboarding (token → password → login), contract SoD + installments + double-pay guard, sponsor data isolation (rep1/rep2/donor/revoked), reports, reconciliation batch, audit coverage (9 action families), mirror regression |
+   351→   351→| Stage 1 regression | **51/51** still green |
+   352→   352→| Stage 2 regression | **92/92** still green |
+   353→   353→| Lint | 0 errors / 0 warnings |
+   354→   354→| Seed | idempotent (re-run safe); demo fixtures use 9-series codes so live generators continue after them |
+   355→   355→| Browser/mirror | mirror 200; `/donate` Persian RTL 200; office pages render for authorized roles (403-redirect for unauthorized — deny-by-default) |
+   356→   356→
+   357→   357→### Notable fixes found by verification
+   358→   358→
+   359→   359→- Dynamic-route `params` is a Promise in this Next version — 22 new routes now
+   360→   360→  `await ctx.params` (stage-2 pattern); caught by integration run.
+   361→   361→- `confirmPasswordReset` assumed an existing credential — rep onboarding (credential-less
+   362→   362→  users) now works via upsert (password-set token flow).
+   363→   363→- Campaign actions passed verbs where the workflow expects target statuses (pause→paused …).
+   364→   364→- Recurring monthly `nextChargeDate` skipped the current month — fixed + unit-tested.
+   365→   365→- `formatMoney` was imported from the wrong module in a Stage-2 panel (latent crash) — fixed.
+   366→   366→
+   367→   367→### Known limitations (explicit, non-blocking)
+   368→   368→
+   369→   369→- **Immutable financial ledger not yet built** (roadmap Stage 4): donations/allocations are
+   370→   370→  append-only, but the double-entry ledger, `LedgerEntry`/`ReversalEntry` and
+   371→   371→  `finance.transaction.*` approvals arrive with the owner's next prompt.
+   372→   372→- Sandbox gateway only (no real PSP — OD-01); console email/SMS transport (OD-04/OD-05);
+   373→   373→  rate limiter remains per-process (R-09).
+   374→   374→- Program-target allocations are structurally modeled and explicitly rejected until
+   375→   375→  empowerment programs ship (Stage 5); campaign supporters list shows recent gifts only.
+   376→   376→- Charge runner is invoked by the office (`recurring.manage`) / tests; a system cron
+   377→   377→  scheduler is a hardening-stage task (same entry point `runDueCharges`).
+   378→   378→- Demo fundraising fixtures (3 donors, sponsor + rep `rep@noorehsan.local /
+   379→   379→  NecSponsor!2026x`, 2 campaigns, 9 donations, 1 plan, contract CTR-…-9001) are seeded and
+   380→   380→  documented; removable before go-live.
+   381→   381→
+   382→   382→### Next stage
+   383→   383→
+   384→   384→**Stage 4 per the owner's next prompt** — expected: immutable financial ledger
+   385→   385→(`LedgerEntry`/`ReversalEntry`, finance approvals), per ROADMAP. Stage 3 code is frozen
+   386→   386→until then.
+   387→   387→
+   388→   388→---
+   389→   389→## Stage 2 — People, Beneficiaries and Support Case Management ✅ COMPLETE
+   390→   390→
+   391→   391→**Date:** 2026-11-09 · **Per:** owner's STAGE 2 prompt (ROADMAP S3 scope)
+   392→   392→
+   393→   393→### What was shipped
+   394→   394→
+   395→   395→1. **Unified people registry (§1–2):** `Person` extended (contact, address, birth date,
+   396→   396→   preferred channel, verification status, registration source); relationship types via
+   397→   397→   `PersonRelation` (donor/customer/beneficiary/employee/volunteer/corporate_representative/
+   398→   398→   other); tags, consent records, interaction history, documents, portal update-requests.
+   399→   399→   **Duplicate detection** with configurable weighted rules in `SystemSetting`
+   400→   400→   (nationalId/phone/email exact + fuzzy Persian-normalized full name; threshold 0.75) —
+   401→   401→   live scanning on the create form, 409-with-candidates guard on create, authorized
+   402→   402→   **merge** (transactional reference move + soft-delete + `PersonMergeLog` + audit).
+   403→   403→2. **Households (§4):** `Household` + `HouseholdMember → Person` (D-015), directed
+   404→   404→   person-to-person ties, duplicate-membership and one-active-household guards, historical
+   405→   405→   memberships via `endedAt`.
+   406→   406→3. **Beneficiaries همراه نور (§3, §5):** registration reusing registry persons (no
+   407→   407→   duplicates), full socio-economic profile with **P3 field-level gating**
+   408→   408→   (`beneficiary.sensitive.view` + `beneficiary.sensitive.viewed` audit), 8 configurable
+   409→   409→   statuses with permission-checked transitions and append-only history; masked auditor
+   410→   410→   views; optimistic locking.
+   411→   411→4. **Support cases (§6–8):** categories from `LookupValue` (9 seeded, admin-configurable),
+   412→   412→   case numbers `CASE-1405-####`, priority, amount set (requested/estimated/approved/
+   413→   413→   collected/paid/remaining computed from disbursed assistance), 14-state **configurable
+   414→   414→   workflow** (register → review → social assessment → document verification → financial
+   415→   415→   evaluation → approval → funding → delivery → follow-up → closure; reject/return/
+   416→   416→   suspend/reopen) with per-transition permissions and full history; **SoD approvals**
+   417→   417→   (creator≠approver, proposer≠approver) with CEO L2 above the configurable threshold;
+   418→   418→   assignments with primary-worker + notifications; assessments (social/document/
+   419→   419→   financial); follow-up tasks with overdue alerts; visit/contact records; urgent-case
+   420→   420→   escalation to managers; merged case timeline.
+   421→   421→5. **Documents (§9):** private storage outside `public/` (`storage/private/`), UUID keys,
+   422→   422→   magic-byte MIME sniffing + extension allowlist + 10 MB cap, authorized attachment
+   423→   423→   streaming with per-read audit; no public file URLs exist.
+   424→   424→6. **Self-service portal (§10):** `/account/beneficiary` — own masked profile, case
+   425→   425→   statuses + timelines + entitlements, document submission (review queue + worker
+   426→   426→   notification), profile update requests reviewed by the office; beneficiaries can never
+   427→   427→   reach office APIs (portal isolation) or approve their own cases.
+   428→   428→7. **Reports (§11):** `/office/reports` + API — beneficiary counts by status, household
+   429→   429→   stats, cases by category/status, average processing time, overdue follow-ups, social
+   430→   430→   worker workload, support distribution; aggregates only (anonymized).
+   431→   431→8. **Dashboards/nav updated:** social-work widgets now live (active cases, in-review,
+   432→   432→   overdue tasks), module status cards flipped to live, sidebar groups activated.
+   433→   433→
+   434→   434→### Verification
+   435→   435→
+   436→   436→| Item | Result |
+   437→   437→|---|---|
+   438→   438→| Unit tests | **35/35** (17 new: duplicate scoring, workflow maps, lifecycle permissions, P3 masking, lookups) |
+   439→   439→| Integration | **92/92** `scripts/stage2_verify.mjs` — duplicates+merge, household guards, full case lifecycle incl. reject/return/suspend/reopen paths, SoD + CEO L2 threshold, sensitive masking (auditor masked, manager unmasked, **leak found & fixed**), document security (type sniffing, denied roles, no public URL), self-service restrictions, assignment boundaries (worker2 → 404), reports permission, audit coverage (merge/approvals/denials/sensitive views) |
+   440→   440→| Stage 1 regression | **51/51** still green |
+   441→   441→| Lint | 0 errors / 0 warnings |
+   442→   442→| Browser | beneficiaries list + case detail (workflow/timeline/approvals) + self-service portal verified visually; client crash in DocumentsPanel (missing `useRef`) found via browser and fixed |
+   443→   443→| Mirror probe | PASS (site untouched) |
+   444→   444→
+   445→   445→### Notable fixes found by verification
+   446→   446→
+   447→   447→- P3 leak: `getBeneficiary` returned `person.nationalId` unmasked on the detail path — fixed
+   448→   448→  and regression-covered.
+   449→   449→- Duplicate guard ordering: soft candidates now precede hard uniqueness conflicts.
+   450→   450→- MIME sniffing accepted <12-byte buffers blindly — tightened.
+   451→   451→- Reports service had an invalid Prisma include (500) — fixed.
+   452→   452→
+   453→   453→### Known limitations (explicit)
+   454→   454→
+   455→   455→- Case `collectedAmountToman` is donation-driven and stays 0 until Stage 4 links donations;
+   456→   456→  ledger postings for assistance arrive with the immutable ledger (Stage 4).
+   457→   457→- Document preview is attachment-download only (inline viewer + AV hook at hardening stage).
+   458→   458→- Household member relation edits reuse the same table (no separate history rows beyond
+   459→   459→  endedAt) — full membership history is preserved by keeping ended rows.
+   460→   460→
+   461→   461→### Next stage
+   462→   462→
+   463→   463→Awaiting the owner's STAGE 3 prompt (per ROADMAP: donors, donations & the immutable ledger).
+   464→   464→
+   465→   465→---
+   466→   466→
+   467→   467→## Stage 1 — Core Platform, Authentication, RBAC and Admin Shell ✅ COMPLETE
+   468→   468→
+   469→   469→**Date:** 2026-11-09 · **Per:** owner's STAGE 1 prompt (ROADMAP S1+S2 merged, D-011)
+   470→   470→
+   471→   471→### What was shipped
+   472→   472→
+   473→   473→1. **Foundation (ROADMAP S1):** D-003 landmine fixed — `/_next/static` wildcard replaced by
+   474→   474→   an explicit frozen 14-file mirror asset list (`next.config.ts`); regression probe
+   475→   475→   (`scripts/check_mirror_assets.mjs`) proves both the mirror and the app's own chunks
+   476→   476→   resolve. Root layout: `lang=fa dir=rtl`, local Vazirmatn (4 weights), brand tokens
+   477→   477→   (teal `#0f766e` / amber `#92400e`), security headers (CSP, nosniff, DENY,
+   478→   478→   Permissions-Policy). Infra libs: config, structured logger with PII scrubbers, typed
+   479→   479→   error hierarchy + API envelope, Jalali calendar (tested against Nowruz anchors),
+   480→   480→   integer-Toman money, request correlation. ESLint scope fixed (bundled artifacts ignored).
+   481→   481→2. **Identity model (SPEC §4–5):** `Person`, `User`, `Credential`, `Session`, `Role`,
+   482→   482→   `Permission`, `RolePermission`, `UserRole` (scope + validity window),
+   483→   483→   `StaffMembership`, `Department`, `StaffInvitation`, `VerificationToken`, `LoginHistory`,
+   484→   484→   `AuditLog`, `Notification` — migration `m001_identity_rbac_core` + idempotent seed
+   485→   485→   (107 permissions, 17+5 roles per D-012, 8 departments, bootstrap SUPER_ADMIN, demo team).
+   486→   486→3. **Dual-portal authentication:** `/login` + `/register` (+ password reset, email
+   487→   487→   verification, MFA enrollment) for the public portal; `/office/login` gated by an active
+   488→   488→   `StaffMembership`; portal-scoped cookies with independent lifetimes; lockout
+   489→   489→   (5 fails → 15 min, exponential); per-IP + per-identity rate limits; double-submit CSRF on
+   490→   490→   every non-GET; optional TOTP MFA (RFC 6238, RFC-vector-tested); login history +
+   491→   491→   device/session visibility + self-revocation; secure one-time invitation flow for staff.
+   492→   492→4. **RBAC engine:** deny-by-default `requirePermission()` for every API route and page;
+   493→   493→   role resolution is portal-scoped (public permissions can never satisfy office checks and
+   494→   494→   vice versa); scopes (`global/department/assigned/own`) modeled on `UserRole`; effective
+   495→   495→   permissions inspectable per user; SoD hooks per `RBAC_MATRIX.md` §6; last-active-
+   496→   496→   SUPER_ADMIN protected from deactivation/suspension/role revocation.
+   497→   497→5. **Admin shell:** RTL sidebar (264 px) with the owner's 14 navigation groups
+   498→   498→   (permission-filtered; future modules shown disabled with stage chips), topbar with
+   499→   499→   breadcrumbs, ⌘K global search (permission-scoped), notification center (unread count +
+   500→   500→   mark-all-read), user menu, mobile off-canvas drawer, office 403/404 pages.
+   501→   501→6. **Role-aware dashboards (real data only):** per-role widget sets (SADMIN/CEO/Finance/
+   502→   502→   SocialWork/Store/Auditor) built from live aggregates — users by status, active sessions,
+   503→   503→   lockouts 24 h, audit events, pending invitations, welfare staff — with module-status
+   504→   504→   cards for domains that ship in Stages 3–10 (honest "pending", never fake numbers).
+   505→   505→7. **User administration:** create staff users, invite (link shown once), activate/
+   506→   506→   suspend/deactivate, assign/revoke roles with scope, department assignment, permission
+   507→   507→   inspection, sessions + login history per user, office-role revocation kills office
+   508→   508→   sessions immediately.
+   509→   509→8. **Audit logging:** append-only `AuditLog` — actor, action, entity, before/after
+   510→   510→   (scrubbed), requestId, IP, UA, success/failure; auth events + user-admin mutations +
+   511→   511→   **every permission denial** (`access.denied`, D-014); audit viewer with filters; nobody
+   512→   512→   can edit/delete rows (no code path exists).
+   513→   513→9. **API v1:** 27 endpoints under `/api/v1` per `API_SPECIFICATION.md` §6.1 — envelopes,
+   514→   514→   validation (zod strict, Persian-digit normalization), pagination/sort/filter on lists.
+   515→   515→
+   516→   516→### Verification
+   517→   517→
+   518→   518→| Item | Result |
+   519→   519→|---|---|
+   520→   520→| Unit tests (`bun test`) | **18/18 pass** — argon2, TOTP RFC vectors, lockout math, scrubbers, Jalali, money, RBAC helpers |
+   521→   521→| Integration (`scripts/stage1_verify.mjs`) | **51/51 pass** — portal isolation, unauthorized routes/APIs, CSRF, permission boundaries + denial audit, multi-role identities, role changes, lockout, deactivation, session revocation/expiry, password-change revocation, registration/verification/reset, audit records, MFA challenge |
+   522→   522→| Lint | `eslint .` — **0 errors, 0 warnings** |
+   523→   523→| Migrations | `prisma migrate dev` on a fresh DB; seeds idempotent (re-run safe) |
+   524→   524→| Browser (Agent Browser) | office login → dashboard → users → mobile drawer; public login → account → security; RTL/Persian rendering confirmed; no console/runtime errors in `dev.log` after fixes |
+   525→   525→| Live-site regression | `GET /` mirror 200 (assets frozen); production site probe 200 |
+   526→   526→| D-003 probe | `check_mirror_assets.mjs`: all frozen assets + own chunks PASS |
+   527→   527→
+   528→   528→### Deliverables
+   529→   529→
+   530→   530→Code (routes, modules, libs, UI), migration + seed, `docs/` updates (DATA_MODEL §9,
+   531→   531→RBAC_MATRIX §2, API_SPECIFICATION §6.1, NAVIGATION_AND_ROUTING, SECURITY_ARCHITECTURE,
+   532→   532→DECISIONS D-011…D-014, this report), synced to `download/noor-ehsan-fatemi-platform/`.
+   533→   533→
+   534→   534→### Known limitations (explicit, non-blocking)
+   535→   535→
+   536→   536→- Rate limiter and lockout counters are per-process memory (single-node by design; shared
+   537→   537→  store = Stage 11 scale-out path, R-09). Integration probes rate-limit themselves and
+   538→   538→  retry on 429.
+   539→   539→- Email/SMS transports are console-mode until a provider is chosen (OD-04/OD-05) —
+   540→   540→  verification/invite tokens surface to trusted surfaces (admin/returns) in that mode.
+   541→   541→- Demo staff accounts (6 + donor) are seeded for verification and documented; removable
+   542→   542→  via the user admin before go-live.
+   543→   543→- Role-permission *editing* UI (`role.manage`) reads today; inline editing deferred to the
+   544→   544→  settings stage — roles are DB data and editable via seed migrations meanwhile.
+   545→   545→
+   546→   546→### Next stage
+   547→   547→
+   548→   548→**Stage 2 per owner's prompts** — beneficiaries (همراهان نور) & support cases per ROADMAP S3
+   549→   549→(or whatever the owner's STAGE 2 prompt defines). Stage 1 implementation is frozen until then.
+   550→   550→
+   551→   551→---
+   552→   552→
+   553→   553→## Stage 0 (revised) — Full Design Baseline ✅ COMPLETE
+   554→   554→
+   555→   555→**Date:** 2026-11-09 · **Per:** owner's formal STAGE 0 prompt (discovery & architecture
+   556→   556→design; implementation still forbidden) · **Decision:** D-010
+   557→   557→
+   558→   558→### What was done
+   559→   559→
+   560→   560→1. **Re-verified the Stage 0 inspection facts** (live site v1.2.0 build r2, legacy
+   561→   561→   deployment alive, rewrites/schema/deps unchanged) — addendum in
+   562→   562→   `TECHNICAL_ASSESSMENT.md` §11; website product analysis added in `WEBSITE_ANALYSIS.md`
+   563→   563→   (grounded in a fresh HTML extraction: navigation, sections, categories, tiers, FAQ,
+   564→   564→   form fields, constants — `scripts/stage0_website_extract.py`).
+   565→   565→2. **Authored the full design baseline** (new documents):
+   566→   566→   - `BOUNDED_CONTEXTS.md` — 20 bounded contexts (responsibilities, entities, dependencies,
+   567→   567→     boundaries) + Mermaid context map + binding dependency rules.
+   568→   568→   - `DATA_MODEL.md` — normalized logical model (~70 entities, catalog per context),
+   569→   569→     soft-deletion classes, financial-integrity rules, P0–P3 sensitive-data classification,
+   570→   570→     index strategy, migration ordering, **8 Mermaid ER diagrams**.
+   571→   571→   - `RBAC_MATRIX.md` — 10 internal + 5 public roles; complete permission registry with
+   572→   572→     per-family matrices; scope semantics; separation-of-duties pairs; admin rules.
+   573→   573→   - `API_SPECIFICATION.md` — conventions, versioning, authN/authZ, envelopes & error
+   574→   574→     codes, validation, pagination/filtering/sorting, idempotency contract, endpoint map
+   575→   575→     with stages, examples.
+   576→   576→   - `NAVIGATION_AND_ROUTING.md` — every public & office route, guards, sidebar IA,
+   577→   577→     breadcrumbs, responsive behavior, URL conventions.
+   578→   578→   - `UI_UX_ARCHITECTURE.md` — design tokens (from the site's brand), admin layout,
+   579→   579→     dashboard architecture, RTL rules, shared component system, forms/tables standards,
+   580→   580→     notifications/search/four-states.
+   581→   581→   - `SECURITY_ARCHITECTURE.md` — threat model, AuthN/AuthZ, injection defense, data
+   582→   582→     protection per class, file security, headers, logging/audit, payments, backups, SDL.
+   583→   583→   - `RISK_REGISTER.md` — 20 risks scored with mitigations & owning stages.
+   584→   584→   - `OPEN_DECISIONS.md` — 15 unresolved owner decisions with recommendations & needed-by
+   585→   585→     stage (none blocking Stage 1).
+   586→   586→3. **Updated existing docs:** ROADMAP (§3 schedule, §5 status, Stage 2 wording),
+   587→   587→   PROJECT_MASTER_SPEC (§13 doc table +10), TECHNICAL_ASSESSMENT (addendum),
+   588→   588→   DECISIONS (D-010), ARCHITECTURE (v0.2 pointers), DOMAIN_GLOSSARY (new terms).
+   589→   589→4. **No application code written** (per the stage instruction).
+   590→   590→
+   591→   591→### Stage exit checklist (SPEC §12)
+   592→   592→
+   593→   593→| Item | Result |
+   594→   594→|---|---|
+   595→   595→| Tests / lint | N/A — documentation only (no code touched) |
+   596→   596→| Migrations | none added; existing template state re-verified |
+   597→   597→| Access control | N/A — none exists yet (Stage 2) |
+   598→   598→| Critical issues | none introduced; R-01 landmine remains scheduled as Stage 1 first task |
+   599→   599→| Documentation | complete for Stage 0 revised (18 living docs) |
+   600→   600→| Live-site regression | probed 2026-11-09 — v1.2.0 healthy at https://noor-ehsan-fatemi.space-z.ai |
+   601→   601→
+   602→   602→### Deliverables
+   603→   603→
+   604→   604→All documents under `docs/` (repository = source of truth), synced to
+   605→   605→`download/noor-ehsan-fatemi-platform/docs/` + refreshed `…-docs-stage0.zip`.
+   606→   606→
+   607→   607→### Incomplete / deferred (explicit)
+   608→   608→
+   609→   609→- Nothing required by the STAGE 0 prompt is missing. Deferred **by design**: physical
+   610→   610→  Prisma schema, permission seeds, OpenAPI generation, real endpoints — they begin in
+   611→   611→  Stage 2 per `ROADMAP.md` (Stage 1 = foundation & brand system, no domain endpoints).
+   612→   612→
+   613→   613→### Next stage
+   614→   614→
+   615→   615→**Stage 1 — Platform Foundation & Brand System** (ROADMAP §2): asset-collision fix
+   616→   616→(D-003), Persian/RTL layout with local Vazirmatn (D-006), brand tokens, Jalali/money/
+   617→   617→config/log libraries, app shells, testing baseline, ARCHITECTURE/DEPLOYMENT finalized.
+   618→   618→
+   619→   619→---
+   620→   620→
+   621→   621→## Stage 0 — Technical Assessment & Roadmap ✅ COMPLETE
+   622→   622→
+   623→   623→**Date:** 2026-11-08 · **Per:** PROJECT_MASTER_SPEC §14 (inspect, assess, roadmap — no app code)
+   624→   624→
+   625→   625→### What was done
+   626→   626→
+   627→   627→1. **Inspected the existing project** (full log in `TECHNICAL_ASSESSMENT.md` §2):
+   628→   628→   - Live deployments probed with raw-HTML verification: **space-z.ai serves website v1.2.0**
+   629→   629→     (this repo, via rewrites); the legacy SSR app (ksbe.zai-ai.site) is alive but its source
+   630→   630→     is lost — only its mirrored output survives in `public/site`.
+   631→   631→   - Repository, database, runtime, services, git state, and the v1.2.0 feature layers
+   632→   632→     verified file-by-file (probe script: `scripts/stage0_probe.py`).
+   633→   633→2. **Produced the Stage 0 document set** (this directory) — spec distillation, glossary,
+   634→   634→   assessment, roadmap (11 stages), architecture draft, decisions log (D-001…D-009),
+   635→   635→   deployment draft, and this report.
+   636→   636→3. **No application code was written** (per the owner's execution instruction). One read-only
+   637→   637→   probe script was added under `scripts/`.
+   638→   638→
+   639→   639→### Key findings (details in TECHNICAL_ASSESSMENT)
+   640→   640→
+   641→   641→- Repo = platform scaffold (src untouched) + `public/site` mirror served by `next.config.ts`
+   642→   642→  rewrites; DB empty template models; no auth/RBAC/API of any kind — all interactivity on the
+   643→   643→  public website is client-side simulation (mock gateway, localStorage forms).
+   644→   644→- **Critical landmine found:** the `/_next/static` wildcard rewrite shadows the app's own
+   645→   645→  build assets → first real app route would break; fix scheduled as Stage 1's first task
+   646→   646→  (D-003).
+   647→   647→- Stack gap is small — scaffold already ships the required primitives (shadcn/ui, RHF+zod,
+   648→   648→  TanStack, recharts, next-intl); work is domain engineering + Persian/RTL productization.
+   649→   649→
+   650→   650→### Stage exit checklist (SPEC §12)
+   651→   651→
+   652→   652→| Item | Result |
+   653→   653→|---|---|
+   654→   654→| Tests | N/A — no code (assessment only) |
+   655→   655→| Static analysis | N/A — no code changed |
+   656→   656→| Migrations | none exist yet; verified template-only (Stage 1 starts the migration chain, D-009) |
+   657→   657→| Access control | N/A — no guarded routes exist yet (Stage 2 introduces them) |
+   658→   658→| Critical issues | none introduced; one pre-existing landmine documented (§8.1) with fix scheduled |
+   659→   659→| Documentation | complete for Stage 0 (see below) |
+   660→   660→| Live-site regression | probed — v1.2.0 healthy at https://noor-ehsan-fatemi.space-z.ai |
+   661→   661→
+   662→   662→### Deliverables
+   663→   663→
+   664→   664→`PROJECT_MASTER_SPEC.md`, `DOMAIN_GLOSSARY.md`, `TECHNICAL_ASSESSMENT.md`, `ROADMAP.md`,
+   665→   665→`ARCHITECTURE.md` (draft v0.1), `DECISIONS.md` (D-001…D-009), `DEPLOYMENT.md` (draft v0.1),
+   666→   666→this file. Synced to `download/noor-ehsan-fatemi-platform/docs/` for the owner.
+   667→   667→
+   668→   668→### Incomplete / deferred (explicit)
+   669→   669→
+   670→   670→- `DATA_MODEL.md`, `RBAC_MATRIX.md`, `API_SPECIFICATION.md` — intentionally NOT authored yet;
+   671→   671→  they are created in their owning stages (ROADMAP §3) so they document real schemas rather
+   672→   672→  than speculation.
+   673→   673→- No implementation started — awaiting the owner's stage prompt (binding protocol).
+   674→   674→
+   675→   675→### Next stage
+   676→   676→
+   677→   677→**Stage 1 — Platform Foundation & Brand System** (ROADMAP §2): asset-collision fix (D-003),
+   678→   678→Persian/RTL root layout with local Vazirmatn (D-006), brand tokens, Jalali/money/config/log
+   679→   679→libraries, app shells, testing baseline, ARCHITECTURE/DEPLOYMENT finalized.
+   680→   680→
+   681→   681→---
+   682→   682→
+   683→   683→## Doc Sync Rule (every stage)
+   684→   684→
+   685→   685→After each stage: update `docs/*`, then copy the whole tree to
+   686→   686→`download/noor-ehsan-fatemi-platform/docs/` so the owner can read it. The repository copy is
+   687→   687→the source of truth.
+   688→   688→

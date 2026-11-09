@@ -177,6 +177,7 @@ export function OfficeTopbar({
 
 /** ⌘K-style global search over permitted domains. */
 function GlobalSearch() {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);

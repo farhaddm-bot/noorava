@@ -603,3 +603,128 @@ and `audit.finding.manage`; `AuditFinding` (`AFD-1405-##`) flows auditor → fin
 **Consequences:** a privacy regression cannot leak through the public surface even if a
 builder bug changes the payload shape; transparency becomes a settings-gated scope choice
 per period. Verified by `stage5_verify.mjs` §10–§11 and the scanner unit tests.
+
+---
+
+## D-030 — Single foundation, multi-location: org structure without multi-tenancy
+
+**Date:** 2026-11-09 (Stage 6) · **Status:** Accepted
+
+**Context:** STAGE 6 §1 mandates departments, teams, branches/locations, hierarchy, job
+positions, reporting relationships and organizational policies, and explicitly says not to
+implement unnecessary multi-tenancy for a single foundation.
+
+**Decision:** The foundation stays ONE tenant. `OrgLocation` models branches/operational
+sites and is referenced (optionally) by departments, teams, calendar events and employee
+records, so additional locations need no structural change. The Stage 1 `Department`
+tree remains the org hierarchy; `Team` sits inside a department (+location, +lead);
+`JobPosition` carries title/level/family and is assigned on the employee record;
+reporting relationships are `Employee.managerId` (self-relation) surfaced in the org
+chart payload; `OrgPolicy` documents are versioned by appending rows (older versions
+retired, never edited) — code+version uniqueness, full history kept.
+
+**Consequences:** no tenant guards anywhere; adding a branch is data entry, not a schema
+change. Verified by `stage6_verify.mjs` §1 (locations/teams/positions, policy v2
+append+retire, chart payload).
+
+---
+
+## D-031 — CMS workflow with publish separation of duties; public reads published-only
+
+**Date:** 2026-11-09 (Stage 6) · **Status:** Accepted
+
+**Context:** STAGE 6 §5 requires draft → review → approval → scheduling → publishing →
+archiving with role-based content permissions for the public website CMS (pages, articles,
+news, success stories, FAQs, banners, media, testimonials, menus, SEO metadata).
+
+**Decision:** `ContentPage` carries the six statuses; transitions are gated per
+permission (`content.update` → in_review/draft, `content.review` → approved,
+`content.publish` → scheduled/published, `content.archive` → archived) and by SoD:
+**the author or last editor can never approve or publish their own revision** — the
+reviewer must differ from the author, the publisher must differ from author/last editor
+(service-level, verified). Scheduling stores `scheduledPublishAt` (immediate when null)
+and the CMS sweep publishes due pages through a `JobRun`-tracked runner. The public site
+reads ONLY published rows via `public-cms.service` (list/detail/pages/faqs/banners/menus/
+testimonials) — drafts and archived content are unreachable by construction; slugs are
+unique and Persian-safe; SEO metadata renders into page metadata. Editing a published
+page returns it to draft (new revision, version+1).
+
+**Consequences:** a solo editor cannot self-publish — a second person is structurally
+required; public content cannot leak drafts even if route code changes. Verified by
+`stage6_verify.mjs` §5 (SoD denials 400, invalid transitions 400, scheduled sweep,
+public 404 for drafts).
+
+---
+
+## D-032 — System settings secrets are write-only after initial configuration
+
+**Date:** 2026-11-09 (Stage 6) · **Status:** Accepted
+
+**Context:** STAGE 6 §8 mandates a protected settings module covering foundation info,
+currency/timezone/Jalali, gateway, SMS/email, storage, security policies, approval
+thresholds, revenue share, campaign configuration and notification defaults — with
+secrets never displayed in plaintext after initial configuration.
+
+**Decision:** a code-owned `SETTING_REGISTRY` describes every setting (group, Persian
+label, type, secret flag, editability); values live in `SystemSetting` rows. Reads
+(`system.settings.manage`) return secrets as a fixed mask (`••••••••`) with a
+`configured` flag — **the plaintext value never crosses a read path again**; writes
+replace the value and bump the row version. Secret changes are audited as a fact of
+change (configured true/false), never the value. Non-editable registry entries
+(code-managed settings like `finance.sensitive_kinds`) reject writes with a business
+error. A typed internal reader (`getSettingRaw`) is the only plaintext access and is
+server-side only.
+
+**Consequences:** a support session or leaked response body can never expose gateway or
+provider credentials after setup; rotation = write a new value. Verified by
+`stage6_verify.mjs` §7 (masked on read, plaintext absent from every response, non-
+editable rejection, 404 for unknown keys).
+
+---
+
+## D-033 — Communication rides provider abstractions; delivery state is always recorded
+
+**Date:** 2026-11-09 (Stage 6) · **Status:** Accepted
+
+**Context:** STAGE 6 §6–§7 require SMS/email/notification templates, internal
+announcements, message history, delivery status, communication preferences, scheduled
+notifications and centralized notifications over in-app + SMS + email — with provider
+abstractions so services can be replaced without rewriting business logic, and no
+sensitive information through insecure channels.
+
+**Decision:** `SmsTransport` / `EmailTransport` interfaces with the console transport as
+the fail-safe default (provider decision still open — OD-04/OD-05); the active transport
+resolves from settings (`communication.sms_mode` / `email_mode`) at send time, so a real
+provider plugs into the seam without touching services. Every send writes an
+`OutboundMessage` row first (queued/scheduled), then records the outcome (sent/failed +
+attempts + provider response) — delivery state is traceable for every message. The
+notification center (`dispatchToUser`) resolves the channel matrix per event kind:
+user preference row → event override in the configurable defaults → global default, with
+**in-app never muted**; email/sms go through the same providers. Internal announcements
+fan out to all/department/role audiences as in-app notifications. Scheduled messages stay
+`scheduled` until the dispatch runner runs (JobRun-tracked).
+
+**Consequences:** swapping the SMS provider is one transport implementation; the outbox
+doubles as the delivery audit trail; notifications survive provider outages as queued/
+failed rows. Verified by `stage6_verify.mjs` §6 (fan-out, scheduled-not-dispatched-early,
+preferences round-trip, history visibility boundaries).
+
+---
+
+## D-034 — Admin dashboard KPIs are permission-filtered and user-configurable
+
+**Date:** 2026-11-09 (Stage 6) · **Status:** Accepted
+
+**Context:** STAGE 6 §10 requires organization-wide KPIs with configurable dashboard
+widgets based on permissions.
+
+**Decision:** a `WIDGET_REGISTRY` declares each widget's key, Persian label, required
+permission and layout weight; entitlement = permission-filtered subset (deny-by-default).
+Per-user selection lives in `UserDashboardPrefs` and is filtered through entitlement on
+BOTH write and read — a user can only choose among widgets they are entitled to, and the
+API computes ONLY the selected entitled widgets (each KPI aggregate runs server-side from
+live tables, never cached client counters).
+
+**Consequences:** the dashboard cannot leak numbers a role must not see (e.g. finance KPIs
+without `ledger.view`); personalization survives re-login. Verified by `stage6_verify.mjs`
+§9 (worker 403, entitlement filtering, selection round-trip, KPI payload).

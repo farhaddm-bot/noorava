@@ -503,3 +503,100 @@ All verified by `scripts/stage5_verify.mjs` (126 checks).
 | POST | `/api/v1/office/transparency/{id}` (action: build/validate/review/approve/publish/archive) | `transparency.manage`; approve = CEO role; publish = `transparency.publish` | one-way pipeline; publisher ≠ approver ≠ creator; publishing archives the previous publication (D-029) |
 | GET | `/api/v1/office/audit-fin` | `finance.audit.view` | read-only overview (transactions, disbursements, statement lines, snapshots) |
 | GET/POST | `/api/v1/office/audit-findings` (+ PATCH `/{id}`) | `audit.finding.manage` / finance respond-resolve | auditor records → finance acknowledges/resolves → auditor closes (`AFD-1405-##`) |
+
+---
+
+## §6.6 Stage 6 endpoints (Organization, HR, Tasks, Calendar, CMS, Communication, Monitoring, Admin)
+
+All office endpoints authenticate via office session + `requirePermissionApi` (deny-by-default),
+CSRF on mutations, standard envelopes/pagination. Public endpoints unauthenticated.
+
+### Organization (§1)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/POST | `/api/v1/office/org/locations` | org.view / org.location.manage | single primary enforced |
+| GET/POST | `/api/v1/office/org/teams` | org.view / org.team.manage | dept+location links |
+| GET/POST | `/api/v1/office/org/positions` | org.view / org.position.manage | level lookup |
+| GET | `/api/v1/office/org/policies` | org.view (`all=1` needs org.policy.manage) | versions newest-first |
+| POST | `/api/v1/office/org/policies` | org.policy.manage | appends version, retires previous |
+| PATCH | `/api/v1/office/org/policies/{id}` | org.policy.manage | draft/active/retired |
+| GET | `/api/v1/office/org/chart` | org.view | depts+teams+positions+reporting lines |
+
+### HR / Employees (§2)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/POST | `/api/v1/office/hr/employees` | employee.view / employee.manage | salary stripped on list |
+| GET/PATCH | `/api/v1/office/hr/employees/{id}` | employee.view / employee.manage | P3 salary only with `employee.salary.view` (audit `employee.salary.viewed`); optimistic-lock `version` |
+| POST/DELETE | `/api/v1/office/hr/employees/{id}/skills[/{skillId}]` | employee.skill.manage | upsert by (employee, skill) |
+| POST | `/api/v1/office/hr/employees/{id}/history` | employment.history.manage | append-only; salary values never written |
+| GET/POST | `/api/v1/office/hr/trainings` | employee.view / employee.training.manage | capacity + duplicate guards |
+| POST | `/api/v1/office/hr/trainings/{id}/enroll` | employee.training.manage | 409 duplicate, capacity |
+| PATCH | `/api/v1/office/hr/trainings/{id}/participants/{pid}` | employee.training.manage | attended/completed/absent |
+
+### Tasks & workflow (§3)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/POST | `/api/v1/office/tasks` | task.view / task.create | filters: mine, overdue, status, priority; assignee notification |
+| GET | `/api/v1/office/tasks/{id}` | task.view | comments+attachments+reminders |
+| POST | `.../{id}/transition` | task.view | creator/assignee/escalation-target/`task.close`; `TASK_FLOW` map |
+| POST | `.../{id}/reassign` | task.create | notifies new assignee |
+| POST | `.../{id}/priority` | task.view | same actor rule as transition |
+| POST | `.../{id}/comments` | task.view | notifies creator+assignee (not self) |
+| POST | `.../{id}/reminders` | task.view | reminder runner delivers |
+| POST | `/api/v1/office/tasks/runners` | monitor.job.run | task_escalation / task_reminders (JobRun) |
+
+### Calendar (§4)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/POST | `/api/v1/office/calendar/events` | calendar.view / calendar.manage | kinds: meeting/appointment/beneficiary_visit/follow_up/campaign/production/reminder/internal; recurrence daily/weekly/monthly (≤90 occurrences) |
+| POST | `/api/v1/office/calendar/events/{id}/status` | calendar.manage | planned/confirmed/done/cancelled |
+| POST | `/api/v1/office/calendar/invite-response` | calendar.view | own RSVP only |
+
+### CMS (§5)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/POST | `/api/v1/office/cms/pages` | content.view / content.create | kinds page/article/news/success_story |
+| GET/PATCH | `/api/v1/office/cms/pages/{id}` | content.view / content.update | edit resets published→draft |
+| POST | `/api/v1/office/cms/pages/{id}/transition` | per target status | SoD: author/last-editor cannot approve/publish; scheduled accepts `scheduledPublishAt` |
+| POST | `/api/v1/office/cms/sweep` | content.review | publishes due scheduled pages (JobRun) |
+| GET/POST/DELETE | `/api/v1/office/cms/faqs` | content.view / faq.manage | |
+| GET/POST | `/api/v1/office/cms/banners` | content.view / content.banner.manage | |
+| GET/POST | `/api/v1/office/cms/testimonials` | content.view / content.testimonial.manage | approve/publish/reject |
+| GET/POST/DELETE | `/api/v1/office/cms/menus` | content.view / content.menu.manage | items per menu |
+
+### Documents & media (Stage 6)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST/GET | `/api/v1/office/hr/employees/{id}/documents` | employee.manage / employee.document.view | multipart; private storage scope `employees`; kinds contract/degree/id/evaluation/other |
+| GET | `/api/v1/office/hr/employees/{id}/documents/{docId}` | employee.document.view | streaming; **every read audited** (P3) |
+| POST | `/api/v1/office/tasks/{id}/attachments` | task.view + actor rule | private storage scope `tasks` |
+| GET | `/api/v1/office/tasks/{id}/attachments/{attId}` | task.view | streaming |
+| GET/POST | `/api/v1/office/cms/media` | content.view / content.media.manage | magic-byte sniffed images → public `/uploads/media` + `MediaAsset` registry |
+
+### Communication & notifications (§6–§7)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/POST | `/api/v1/office/communication/templates` | notification.template.manage | dotted codes, variable extraction |
+| GET/POST | `/api/v1/office/communication/announcements` | announcement.manage | publishNow fans out |
+| POST | `.../announcements/{id}/publish` · `/archive` | announcement.manage | audience all/department/role |
+| GET | `/api/v1/office/communication/messages` | message.history.view | channel/status/kind filters |
+| GET/PUT | `/api/v1/office/communication/preferences` | authenticated | per-user matrix (in_app pinned true) |
+| POST | `/api/v1/office/communication/send` | notification.send | direct/scheduled via provider seam |
+| GET | `/api/v1/office/notifications` | authenticated | prioritized in-app list |
+| POST | `/api/v1/office/notifications/read` | authenticated | ids or all |
+
+### Settings, monitoring, admin dashboard (§8–§10)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/PUT | `/api/v1/office/settings` | system.settings.manage | registry-grouped; **secrets masked on every read** (D-032); non-editable keys rejected |
+| GET | `/api/v1/office/monitoring` | system.health.view | security window, integrations, system, backups, JobRuns |
+| POST | `/api/v1/office/monitoring/jobs` | monitor.job.run | all 7 runners (JobRun-tracked) |
+| GET/POST | `/api/v1/office/monitoring/backups` | system.health.view / backup.record | ops-recorded backup log |
+| GET | `/api/v1/office/admin/dashboard` | admin.dashboard.view | entitlement-filtered widgets + KPIs |
+| PUT | `/api/v1/office/admin/widgets` | admin.dashboard.view | selection filtered to entitlement |
+
+### Public CMS (unauthenticated, published-only — D-031)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/public/content` | published articles/news/stories + active faqs/banners/menu/testimonials |
+| GET | `/api/v1/public/content/{slug}` | published detail; drafts/archived → 404 |

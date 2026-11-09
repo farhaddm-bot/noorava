@@ -424,3 +424,52 @@ transactions or manage accounts/periods; finance roles cannot `transparency.publ
 **Public surface:** `GET /api/v1/public/transparency` is unauthenticated and serves only
 the published snapshot payload after a per-read privacy re-scan (D-029) — no session, no
 permission, no internal table access.
+
+---
+
+## 10. Stage 6 additions (implemented)
+
+**New permissions (registry):**
+
+| Family | Permission | Purpose |
+|---|---|---|
+| org | `org.location.manage` | Branches/operational locations |
+| org | `org.team.manage` | Teams inside departments |
+| org | `org.position.manage` | Job positions |
+| org | `org.policy.manage` | Versioned organizational policies |
+| org | `employee.skill.manage` | Employee skills |
+| org | `employee.training.manage` | Trainings + participation |
+| org | `employee.document.view` | Employee documents (P3, logged) |
+| org | `employee.salary.view` | Salary/sensitive HR data (P3, logged) |
+| workflow | `task.view` / `task.create` / `task.update` / `task.close` | Reusable task system |
+| calendar | `calendar.view` / `calendar.manage` | Events, visits, invites |
+| content | `content.review` / `content.archive` / `content.banner.manage` / `content.media.manage` / `content.menu.manage` / `content.testimonial.manage` | CMS gates beyond Stage 1's view/create/update/publish/faq |
+| communication | `announcement.manage` | Internal announcements |
+| communication | `message.history.view` | Outbox + delivery status |
+| monitoring | `system.health.view` | Monitoring console (read-only) |
+| monitoring | `monitor.job.run` | Trigger background runners |
+| monitoring | `backup.record` | Record backup executions |
+| report | `admin.dashboard.view` | Org-wide KPI dashboard |
+
+**Role grants (delta):**
+
+- **SUPER_ADMIN** — + org location/team/position/policy manage, task.\*, calendar.view/manage, admin dashboard, system health, job runners, backup record (configuration owner).
+- **CEO** — + task.\*, calendar.view/manage, admin.dashboard.view, announcement.manage, system.health.view, org.policy.manage, employee.salary.view, full CMS (review/archive/banner/media/menu/testimonial).
+- **HR_MANAGER** — + full org/HR console (all org.\* manages, employee.skill/training.manage, employee.document.view, employee.salary.view), task.\*, calendar.view/manage.
+- **COMMUNICATION_MANAGER** — + announcement.manage, message.history.view, full CMS workflow (review/archive/banner/media/menu/testimonial + publish), task.view/create/update, calendar.view/manage, admin.dashboard.view.
+- **CONTENT_MANAGER** — + content.review/archive/banner/media/menu/testimonial.manage, calendar.view.
+- **AUDITOR** — + read-only: task.view, calendar.view, message.history.view, system.health.view, admin.dashboard.view (still NO mutating permissions).
+- **Domain managers/workers** (OPERATIONS_MANAGER, FINANCE_MANAGER, FINANCE_OFFICER, SOCIAL_WORK_MANAGER, SOCIAL_WORKER, EMPOWERMENT_MANAGER, STORE_MANAGER) — + task participation (view/create/update, close for managers) and calendar.view (manage for team leads).
+
+**Separation of duties (Stage 6 pairs, enforced in services):**
+
+| Duty A | Duty B | Rule |
+|---|---|---|
+| CMS author/last editor | content reviewer | same actor denied (400) |
+| CMS author/last editor | content publisher | same actor denied (400) |
+| Task creator/assignee/escalation target | uninvolved users | only they (or `task.close`) drive status/priority |
+| Settings writer | secret value reader | secrets masked on ALL reads (write-only, D-032) |
+
+**P3 handling:** `Employee.baseSalaryToman` masked without `employee.salary.view`
+(payload field stripped; `salaryMasked` flag instead) and every unmasked read audited as
+`employee.salary.viewed`. Employee documents stay in private storage.

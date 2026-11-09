@@ -179,6 +179,38 @@ const PERMISSIONS: Array<[string, string, string]> = [
   ["transparency.manage", "report", "Build/validate/review transparency snapshots (publish is separate)"],
   ["audit.finding.manage", "compliance", "Record audit findings (auditor, read-only elsewhere)"],
   ["finance.audit.view", "finance", "Read-only auditor access to the finance console"],
+  // Organization & HR (Stage 6 additions)
+  ["org.location.manage", "org", "Manage branches/operational locations"],
+  ["org.team.manage", "org", "Manage teams inside departments"],
+  ["org.position.manage", "org", "Manage job positions"],
+  ["org.policy.manage", "org", "Manage organizational policies (versioned)"],
+  ["employee.skill.manage", "org", "Manage employee skills"],
+  ["employee.training.manage", "org", "Manage trainings and participation"],
+  ["employee.document.view", "org", "View employee documents (P3, logged)"],
+  ["employee.salary.view", "org", "View salary and sensitive HR data (P3, logged)"],
+  // Tasks & workflow (Stage 6)
+  ["task.view", "workflow", "View tasks (assignee/department scope applies)"],
+  ["task.create", "workflow", "Create tasks"],
+  ["task.update", "workflow", "Update tasks (assignees update their own)"],
+  ["task.close", "workflow", "Close/cancel tasks"],
+  // Calendar (Stage 6)
+  ["calendar.view", "calendar", "View the organizational calendar"],
+  ["calendar.manage", "calendar", "Create/edit events, appointments and visits"],
+  // CMS (Stage 6)
+  ["content.review", "content", "Review content pages (draft → in_review → approved)"],
+  ["content.archive", "content", "Archive content pages"],
+  ["content.banner.manage", "content", "Manage public banners"],
+  ["content.media.manage", "content", "Upload/manage media assets"],
+  ["content.menu.manage", "content", "Manage public navigation menus"],
+  ["content.testimonial.manage", "content", "Moderate testimonials"],
+  // Communication (Stage 6)
+  ["announcement.manage", "communication", "Manage internal announcements"],
+  ["message.history.view", "communication", "View outbound message history and delivery status"],
+  // Monitoring & admin (Stage 6)
+  ["system.health.view", "monitoring", "View system health, jobs, integrations and backups"],
+  ["monitor.job.run", "monitoring", "Trigger background job runners manually"],
+  ["backup.record", "monitoring", "Record backup executions"],
+  ["admin.dashboard.view", "report", "View the organization-wide admin dashboard"],
   // Public portal capabilities (public family)
   ["account.own.view", "public", "Use own account area"],
   ["donation.own.view", "public", "View own donations and receipts"],
@@ -214,6 +246,10 @@ const INTERNAL_ROLES: Array<{
       "revenue_policy.view", "store.dashboard.view",
       // Stage 5 — owner publication authority over the transparency portal
       "transparency.publish", "finance.audit.view",
+      // Stage 6 — configuration owner
+      "org.location.manage", "org.team.manage", "org.position.manage", "org.policy.manage",
+      "task.view", "task.create", "task.update", "task.close", "calendar.view", "calendar.manage",
+      "admin.dashboard.view", "system.health.view", "monitor.job.run", "backup.record",
     ]),
   },
   {
@@ -238,6 +274,12 @@ const INTERNAL_ROLES: Array<{
       "donor.view", "donation.refund.approve", "recurring.view", "sponsorship.document.manage",
       "producer.entitlement.approve", "producer.payout.approve", "revenue_policy.manage", "revenue_policy.view",
       "store.dashboard.view", "certificate.issue",
+      // Stage 6 — CEO gates
+      "task.view", "task.create", "task.update", "task.close", "calendar.view", "calendar.manage",
+      "admin.dashboard.view", "announcement.manage", "system.health.view",
+      "org.policy.manage", "employee.salary.view",
+      "content.review", "content.archive", "content.banner.manage", "content.media.manage",
+      "content.menu.manage", "content.testimonial.manage",
     ]),
   },
   {
@@ -253,6 +295,7 @@ const INTERNAL_ROLES: Array<{
       "outcome.record", "order.view", "shipment.view", "contactmessage.view", "content.view",
       "org.view", "employee.view", "expense.create", "finance.report.view", "report.view",
       "certificate.issue",
+      "task.view", "task.create", "task.update", "task.close", "calendar.view", "calendar.manage",
     ]),
   },
   {
@@ -273,6 +316,7 @@ const INTERNAL_ROLES: Array<{
       "finance.disbursement.create", "finance.disbursement.approve", "finance.disbursement.pay",
       "finance.transaction.reverse", "finance.sync.run", "transparency.manage", "finance.audit.view",
       "finance.transaction.approve",
+      "task.view", "task.create", "task.update", "task.close", "calendar.view",
     ]),
   },
   {
@@ -288,6 +332,7 @@ const INTERNAL_ROLES: Array<{
       "finance.bank.manage", "finance.bank.reconcile", "finance.disbursement.create",
       "finance.sync.run", "finance.audit.view", "finance.transaction.approve",
       "finance.disbursement.pay", "finance.transaction.reverse",
+      "task.view", "task.create", "task.update", "task.close", "calendar.view",
     ]),
   },
   {
@@ -302,6 +347,7 @@ const INTERNAL_ROLES: Array<{
       "program.view", "program.manage", "enrollment.manage", "outcome.record", "report.view",
       "org.view", "employee.view", "contactmessage.view", "content.view", "campaign.view",
       "certificate.issue",
+      "task.view", "task.create", "task.update", "task.close", "calendar.view", "calendar.manage",
     ]),
   },
   {
@@ -313,6 +359,7 @@ const INTERNAL_ROLES: Array<{
       "beneficiary.document.view", "beneficiary.document.upload",
       "case.view", "case.create", "assistance.propose", "helprequest.view", "helprequest.manage",
       "program.view", "enrollment.manage", "outcome.record",
+      "task.view", "task.create", "task.update", "calendar.view",
     ]),
   },
   {
@@ -324,6 +371,7 @@ const INTERNAL_ROLES: Array<{
       "producer.manage", "beneficiary.view", "product.view", "report.view", "org.view",
       "campaign.view", "production.view", "production.manage", "certificate.issue",
       "inventory.view",
+      "task.view", "task.create", "task.update", "calendar.view", "calendar.manage",
     ]),
   },
   {
@@ -335,6 +383,7 @@ const INTERNAL_ROLES: Array<{
       "stocktake.run", "production.view", "production.manage", "order.view", "order.manage",
       "order.cancel", "shipment.view", "shipment.manage", "return.manage", "report.view",
       "store.dashboard.view", "revenue_policy.view",
+      "task.view", "task.create", "task.update", "calendar.view",
     ]),
   },
   {
@@ -369,6 +418,10 @@ const INTERNAL_ROLES: Array<{
       "person.view",
       "user.view", "staff.membership.manage", "org.view", "department.manage", "employee.view",
       "employee.manage", "employment.history.manage", "lookup.manage", "report.view",
+      // Stage 6 — full org/HR console
+      "org.location.manage", "org.team.manage", "org.position.manage", "org.policy.manage",
+      "employee.skill.manage", "employee.training.manage", "employee.document.view", "employee.salary.view",
+      "task.view", "task.create", "task.update", "task.close", "calendar.view", "calendar.manage",
     ]),
   },
   {
@@ -380,6 +433,12 @@ const INTERNAL_ROLES: Array<{
       "media.upload", "review.moderate", "campaign.view", "campaign.create", "campaign.update",
       "helprequest.view", "report.view", "user.view",
       "donor.view", "donor.segment.manage",
+      // Stage 6 — communication center + full CMS
+      "announcement.manage", "message.history.view",
+      "content.review", "content.archive", "content.banner.manage", "content.media.manage",
+      "content.menu.manage", "content.testimonial.manage", "content.publish",
+      "task.view", "task.create", "task.update", "calendar.view", "calendar.manage",
+      "admin.dashboard.view",
     ]),
   },
   {
@@ -387,6 +446,9 @@ const INTERNAL_ROLES: Array<{
     descriptionFa: "صفحات محتوا، پرسش‌های متداول، رسانه‌ها",
     permissions: ALL([
       "content.view", "content.create", "content.update", "faq.manage", "media.upload",
+      // Stage 6 — full CMS workflow
+      "content.review", "content.archive", "content.banner.manage", "content.media.manage",
+      "content.menu.manage", "content.testimonial.manage", "calendar.view",
     ]),
   },
   {
@@ -403,6 +465,9 @@ const INTERNAL_ROLES: Array<{
       "revenue_policy.view", "store.dashboard.view",
       // Stage 5 — auditor portal (read-only + findings)
       "finance.audit.view", "audit.finding.manage", "finance.report.export",
+      // Stage 6 — read-only extensions (still NO mutating permissions)
+      "task.view", "calendar.view", "message.history.view", "system.health.view",
+      "admin.dashboard.view",
     ]),
   },
   {
@@ -535,6 +600,8 @@ async function main() {
     { email: "inventory@noorehsan.local", password: "NecInv!2026x", nameFa: "کریم صادری", role: "INVENTORY_MANAGER", dept: "INVENTORY", empNo: "EMP-0009" },
     { email: "empower@noorehsan.local", password: "NecEmpower!2026x", nameFa: "هانیه توحیدی", role: "EMPOWERMENT_MANAGER", dept: "EMPOWERMENT", empNo: "EMP-0010" },
     { email: "officer@noorehsan.local", password: "NecOfficer!2026x", nameFa: "سعید قاسمی", role: "FINANCE_OFFICER", dept: "FINANCE", empNo: "EMP-0011" },
+    { email: "hr@noorehsan.local", password: "NecHr!2026x", nameFa: "لیلا مرتضایی", role: "HR_MANAGER", dept: "HR", empNo: "EMP-0012" },
+    { email: "content@noorehsan.local", password: "NecContent!2026x", nameFa: "شیما رستمی", role: "CONTENT_MANAGER", dept: "PR", empNo: "EMP-0013" },
   ];
   for (const member of demoTeam) {
     const exists = await db.user.findUnique({ where: { email: member.email } });
@@ -1395,6 +1462,258 @@ async function main() {
   }
   console.log("finance settings + expense categories ensured");
 
+  // ===========================================================================
+  // STAGE 6 — Organization, HR, Tasks, Calendar, CMS, Communication, Monitoring
+  // ===========================================================================
+
+  // S6.1 Lookups for the new vocabularies
+  const S6_LOOKUPS: Array<[string, string, string, number]> = [
+    ["position_level", "executive", "مدیریت ارشد", 1],
+    ["position_level", "manager", "مدیر", 2],
+    ["position_level", "supervisor", "سرپرست", 3],
+    ["position_level", "staff", "کارشناس", 4],
+    ["position_level", "volunteer", "داوطلب", 5],
+    ["position_family", "administrative", "اداری و پشتیبانی", 1],
+    ["position_family", "social_work", "مددکاری", 2],
+    ["position_family", "finance", "مالی و حسابداری", 3],
+    ["position_family", "commerce", "فروشگاه و تولید", 4],
+    ["position_family", "tech", "فناوری اطلاعات", 5],
+    ["position_family", "communication", "ارتباطات و محتوا", 6],
+    ["org_policy_category", "general", "عمومی", 1],
+    ["org_policy_category", "hr", "منابع انسانی", 2],
+    ["org_policy_category", "finance", "مالی", 3],
+    ["org_policy_category", "security", "امنیت و حفاظت داده", 4],
+    ["org_policy_category", "safeguarding", "حمایت از همراهان نور", 5],
+    ["employee_document_kind", "contract", "قرارداد", 1],
+    ["employee_document_kind", "degree", "مدرک تحصیلی", 2],
+    ["employee_document_kind", "id", "مدارک هویتی", 3],
+    ["employee_document_kind", "evaluation", "ارزشیابی", 4],
+    ["employee_document_kind", "other", "سایر", 5],
+  ];
+  for (const [family, code, labelFa, sortOrder] of S6_LOOKUPS) {
+    await db.lookupValue.upsert({
+      where: { family_code: { family, code } },
+      create: { family, code, labelFa, sortOrder },
+      update: { labelFa, sortOrder },
+    });
+  }
+
+  // S6.2 Stage 6 settings defaults (§8 System configuration)
+  const s6Settings: Array<[string, unknown, string]> = [
+    ["org.foundation_info", {
+      legalNameFa: "موسسه خیریه نور احسان فاطمی",
+      brandFa: "نور احسان فاطمی",
+      registrationNo: "",
+      nationalNo: "",
+      addressFa: "تهران",
+      phone: "09382212197",
+      email: "info@noorehsan.org",
+      website: "https://noor-ehsan-fatemi.space-z.ai",
+    }, "Foundation profile (§8 — organization information)"],
+    ["org.currency", "IRT", "Active currency (Iranian Toman)"],
+    ["org.timezone", "Asia/Tehran", "Default timezone"],
+    ["org.jalali_primary", true, "Jalali is the primary presentation calendar"],
+    ["security.password_min_length", 8, "Minimum password length"],
+    ["security.lockout_max_attempts", 5, "Failed logins before lockout"],
+    ["security.lockout_window_minutes", 15, "Lockout duration in minutes"],
+    ["communication.sms_mode", "console", "SMS provider mode: console | http (provider pending, OD-04)"],
+    ["communication.email_mode", "console", "Email provider mode: console | smtp (provider pending, OD-05)"],
+    ["communication.provider_sms_endpoint", "", "SMS provider HTTP endpoint (write-only secret)"],
+    ["communication.provider_sms_api_key", "", "SMS provider API key (write-only secret)"],
+    ["communication.provider_email_host", "", "SMTP host (write-only secret)"],
+    ["communication.provider_email_api_key", "", "Email provider credential (write-only secret)"],
+    ["storage.public_max_upload_mb", 5, "Max public upload size (media)"],
+    ["notifications.defaults", {
+      default: { in_app: true, email: false, sms: false },
+      overrides: {
+        "task.assigned": { in_app: true, email: false, sms: false },
+        "task.escalated": { in_app: true, email: false, sms: false },
+        "announcement.published": { in_app: true, email: false, sms: false },
+        "case.funding.milestone": { in_app: true, email: true, sms: false },
+        "donation.success": { in_app: true, email: true, sms: false },
+        "donation.recurring.failed": { in_app: true, email: true, sms: true },
+        "order.status": { in_app: true, email: true, sms: false },
+      },
+    }, "Default per-event channel matrix (users may override)"],
+    ["tasks.escalation_after_hours", 24, "Hours past due before a task escalates one level"],
+    ["tasks.escalation_max_level", 3, "Maximum escalation level"],
+  ];
+  for (const [key, value, description] of s6Settings) {
+    await db.systemSetting.upsert({
+      where: { key },
+      create: { key, valueJson: JSON.stringify(value), description },
+      update: {},
+    });
+  }
+
+  // S6.3 Demo organization structure (removable, documented)
+  const mainLocation = await db.orgLocation.upsert({
+    where: { code: "LOC-MAIN" },
+    create: {
+      code: "LOC-MAIN", nameFa: "دفتر مرکزی خیریه", city: "تهران",
+      address: "تهران", phone: "09382212197", isPrimary: true,
+    },
+    update: {},
+  });
+  const demoPositions: Array<[string, string, string, string]> = [
+    ["POS-CEO", "مدیرعامل", "executive", "administrative"],
+    ["POS-FIN-MGR", "مدیر مالی", "manager", "finance"],
+    ["POS-SW-MGR", "مدیر امور مددکاری", "manager", "social_work"],
+    ["POS-SW", "مددکار اجتماعی", "staff", "social_work"],
+    ["POS-CONT", "کارشناس محتوا", "staff", "communication"],
+    ["POS-INV", "مدیر انبار", "manager", "commerce"],
+    ["POS-HR", "مدیر منابع انسانی", "manager", "administrative"],
+  ];
+  for (const [code, titleFa, level, family] of demoPositions) {
+    await db.jobPosition.upsert({ where: { code }, create: { code, titleFa, level, family }, update: { titleFa, level, family } });
+  }
+  const deptSw = deptIds.get("WELFARE")!;
+  await db.team.upsert({
+    where: { code: "TEAM-SW" },
+    create: { code: "TEAM-SW", nameFa: "تیم مددکاری", departmentId: deptSw, locationId: mainLocation.id },
+    update: {},
+  });
+  await db.team.upsert({
+    where: { code: "TEAM-OPS" },
+    create: { code: "TEAM-OPS", nameFa: "تیم عملیات فروشگاه", departmentId: deptIds.get("STORE")!, locationId: mainLocation.id },
+    update: {},
+  });
+  const adminUser = await db.user.findUnique({ where: { email: bootEmail } });
+  const policyExists = await db.orgPolicy.findFirst({ where: { code: "org_policy.safeguarding" } });
+  if (!policyExists) {
+    await db.orgPolicy.create({
+      data: {
+        code: "org_policy.safeguarding",
+        titleFa: "سیاست حمایت از همراهان نور",
+        bodyFa: "حفاظت از کرامت، حریم خصوصی و اطلاعات همراهان نور در همهٔ فعالیت‌ها الزامی است. هیچ اطلاعات شناسایی‌شوندهٔ همراه نور بدون مجوز و ثبت در سجل حسابرسی منتشر نمی‌شود.",
+        category: "safeguarding",
+        version: 1,
+        status: "active",
+        effectiveFrom: now,
+        createdById: adminUser?.id,
+      },
+    });
+  }
+
+  // S6.4 CMS demo (published content for the public pages — D-031)
+  const adminId = adminUser?.id;
+  const contentDemo: Array<{ slug: string; kind: string; titleFa: string; excerptFa: string; bodyFa: string; seoTitle: string }> = [
+    {
+      slug: "about-us", kind: "page", titleFa: "دربارهٔ موسسه خیریه نور احسان فاطمی",
+      excerptFa: "معرفی اهداف و مسیر موسسه",
+      bodyFa: "موسسه خیریه نور احسان فاطمی با هدف توانمندسازی خانواده‌های نیازمند، حمایت درمانی و آموزشی و ایجاد اشتغال پایدار فعالیت می‌کند. شفافیت مالی و احترام به کرامت انسان‌ها اصول بنیادین کار ماست.",
+      seoTitle: "درباره ما | نور احسان فاطمی",
+    },
+    {
+      slug: "empowerment-report", kind: "article", titleFa: "گزارش توانمندسازی: از آموزش تا اشتغال",
+      excerptFa: "چگونه آموزش مهارت به استقلال مالی می‌رسد",
+      bodyFa: "برنامه‌های توانمندسازی موسسه با آموزش مهارت‌های فنی آغاز می‌شود و با حمایت تولید و عرضهٔ محصولات در فروشگاه به درآمد پایدار خانواده‌ها ختم می‌شود. سهم تولیدکنندگان از هر فروش به‌صورت شفاف در دفتر ردیابی می‌شود.",
+      seoTitle: "گزارش توانمندسازی | نور احسان فاطمی",
+    },
+    {
+      slug: "winter-campaign-news", kind: "news", titleFa: "کمپین زمستانی نور امسال آغاز شد",
+      excerptFa: "بسته‌های معیشتی برای خانواده‌های تحت حمایت",
+      bodyFa: "کمپین زمستانی امسال با هدف تأمین بسته‌های معیشتی و سوخت برای خانواده‌های همراه نور آغاز شد. پیشرفت مالی کمپین به‌صورت لحظه‌ای در صفحهٔ شفافیت منتشر می‌شود.",
+      seoTitle: "خبر کمپین زمستانی | نور احسان فاطمی",
+    },
+    {
+      slug: "story-of-self-reliance", kind: "success_story", titleFa: "روایت استقلال: خانواده‌ای که تولید را آموخت",
+      excerptFa: "روایت یک خانوادهٔ همراه نور",
+      bodyFa: "خانواده‌ای که با شرکت در دورهٔ خیاطی و همکاری در کارگاه تولید موسسه، امروز درآمد ثابت ماهانه دارد. به احترام حریم خصوصی، نام‌ها منتشر نمی‌شود.",
+      seoTitle: "روایت موفقیت | نور احسان فاطمی",
+    },
+  ];
+  for (const c of contentDemo) {
+    const exists = await db.contentPage.findUnique({ where: { slug: c.slug } });
+    if (exists) continue;
+    await db.contentPage.create({
+      data: {
+        slug: c.slug, kind: c.kind, titleFa: c.titleFa, excerptFa: c.excerptFa, bodyFa: c.bodyFa,
+        status: "published", publishedAt: now, authorUserId: adminId!, publisherUserId: adminId,
+        lastEditorUserId: adminId, reviewerUserId: adminId,
+        seoTitleFa: c.seoTitle, seoDescriptionFa: c.excerptFa,
+      },
+    });
+  }
+  const faqDemo: Array<[string, string, string]> = [
+    ["چگونه می‌توانم کمک مالی کنم؟", "از طریق صفحهٔ کمک مالی، درگاه پرداخت اینترنتی، کارت به کارت یا مراجعه حضوری به دفتر خیریه.", "donations"],
+    ["آیا کمک‌های من به هدف مشخص می‌رسد؟", "بله؛ تخصیص وجه هر کمک در دفتر تخصیص ثبت می‌شود و گزارش شفافیت آن را منتشر می‌کند.", "donations"],
+    ["اطلاعات من محفوظ است؟", "اطلاعات شخصی طبق سیاست حفاظت داده نگهداری می‌شود و هرگز فروخته یا منتشر نمی‌شود.", "privacy"],
+  ];
+  if ((await db.faq.count()) === 0) {
+    for (const [i, [questionFa, answerFa, category]] of faqDemo.entries()) {
+      await db.faq.create({ data: { questionFa, answerFa, category, sortOrder: i + 1, updatedById: adminId } });
+    }
+  }
+  if ((await db.navMenu.count()) === 0) {
+    const menu = await db.navMenu.create({ data: { key: "public_main", titleFa: "منوی اصلی سایت" } });
+    for (const [i, [labelFa, href]] of [
+      ["صفحهٔ اصلی", "/"], ["کمک مالی", "/donate"], ["فروشگاه", "/shop"],
+      ["مقالات", "/articles"], ["پرسش‌های متداول", "/faq"], ["شفافیت مالی", "/transparency"],
+    ].entries()) {
+      await db.navMenuItem.create({ data: { menuId: menu.id, labelFa, href, sortOrder: i } });
+    }
+  }
+  if ((await db.testimonial.count()) === 0) {
+    await db.testimonial.create({
+      data: {
+        authorNameFa: "خیر محترم — تهران", authorRoleFa: "حامی مستمر",
+        bodyFa: "گزارش‌های شفاف موسسه باعث شد با خیال راحت کمک مستمر ماهانه تنظیم کنم؛ هر تخصیص قابل ردیابی است.",
+        rating: 5, status: "published", reviewedById: adminId,
+      },
+    });
+  }
+
+  // S6.5 Message templates (provider-neutral; console transport today — OD-04/05)
+  const templates: Array<[string, string, string | null, string, string[]]> = [
+    ["donation.success.sms", "sms", null, "خیر گرامی، کمک شما به مبلغ {{amount}} تومان با کد {{receiptNo}} ثبت شد. سپاس از همراهی شما — نور احسان فاطمی", ["amount", "receiptNo"]],
+    ["donation.success.email", "email", "ثبت کمک مالی شما", "سلام {{donorName}}،\nکمک شما به مبلغ {{amount}} تومان با شماره رسید {{receiptNo}} ثبت و تأیید شد.\nموسسه خیریه نور احسان فاطمی", ["donorName", "amount", "receiptNo"]],
+    ["task.assigned.in_app", "in_app", null, "وظیفهٔ «{{taskTitle}}» به شما واگذار شد. اولویت: {{priority}}", ["taskTitle", "priority"]],
+    ["task.escalated.in_app", "in_app", null, "وظیفهٔ «{{taskTitle}}» از موعد گذشته و به سطح {{level}} ارتقاء یافت.", ["taskTitle", "level"]],
+    ["announcement.published.in_app", "in_app", null, "اطلاعیهٔ جدید: {{title}}", ["title"]],
+  ];
+  for (const [code, channel, subjectPattern, bodyPattern, variables] of templates) {
+    await db.messageTemplate.upsert({
+      where: { code },
+      create: { code, channel, subjectPattern, bodyPattern, variablesJson: JSON.stringify(variables) },
+      update: {},
+    });
+  }
+
+  // S6.6 Demo employee profiles for the seeded demo team (HR console data)
+  const demoEmployees: Array<[string, string]> = [
+    ["ceo@noorehsan.local", "POS-CEO"],
+    ["finance@noorehsan.local", "POS-FIN-MGR"],
+    ["socialwork@noorehsan.local", "POS-SW-MGR"],
+    ["worker@noorehsan.local", "POS-SW"],
+    ["comm@noorehsan.local", "POS-CONT"],
+    ["inventory@noorehsan.local", "POS-INV"],
+    ["hr@noorehsan.local", "POS-HR"],
+    ["content@noorehsan.local", "POS-CONT"],
+  ];
+  for (const [email, posCode] of demoEmployees) {
+    const u = await db.user.findUnique({ where: { email }, include: { staffMembership: true } });
+    if (!u || !u.personId) continue;
+    const exists = await db.employee.findUnique({ where: { userId: u.id } });
+    if (exists) continue;
+    const position = await db.jobPosition.findUnique({ where: { code: posCode } });
+    const emp = await db.employee.create({
+      data: {
+        userId: u.id, personId: u.personId, positionId: position?.id,
+        departmentId: u.staffMembership?.departmentId ?? null, locationId: mainLocation.id,
+        employmentType: "full_time", status: "active",
+        hiredAt: new Date(Date.UTC(2025, 0, 1)),
+        contractKind: "permanent", contractStart: new Date(Date.UTC(2025, 0, 1)),
+        baseSalaryToman: posCode === "POS-CEO" ? 30_000_000 : 15_000_000,
+      },
+    });
+    await db.employmentHistoryEntry.create({
+      data: { employeeId: emp.id, kind: "hired", toValue: position?.titleFa ?? "کارمند", note: "ایجاد پروندهٔ پرسنلی", effectiveAt: emp.hiredAt ?? now, actorId: adminId },
+    });
+    await db.employeeSkill.create({ data: { employeeId: emp.id, skill: posCode === "POS-SW" ? "ارزیابی پرونده" : "مدیریت پروژه", level: "advanced" } });
+  }
+
+  console.log(`stage 6 seed: lookups+${s6Settings.length} settings, org/CMS/templates/fixtures ensured`);
   console.log(`== Stage 1 seed: done at ${now.toISOString()} ==`);
 }
 

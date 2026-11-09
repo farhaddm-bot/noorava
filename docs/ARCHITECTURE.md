@@ -1,6 +1,6 @@
 # ARCHITECTURE — Noor Ehsan Fatemi Charity Management System
 
-> **Status:** v0.3 (Stage 1 implemented, 2026-11-09). The §2.1 layer map now exists as code:
+> **Status:** v0.3 (Stages 1–6 implemented, 2026-11-09). The §2.1 layer map now exists as code:
 > `src/lib/auth|http|log|errors|jalali|money|config`, `src/modules/identity/*`,
 > `src/app/api/v1/**`, `src/app/office/**`, `src/app/(account)/**`; the edge pre-filter is
 > `src/proxy.ts` (Next 16 renamed middleware → proxy). D-003 fix live in `next.config.ts`.
@@ -115,3 +115,24 @@ Single Next.js standalone process behind the platform Caddy edge; named deployme
 (noor-ehsan-fatemi.space-z.ai) until a custom domain decision is made (Stage 11). Backups:
 nightly `db/` + private-docs snapshots with documented restore runbook. Environment
 configuration via `.env` (never committed; only names documented).
+
+---
+
+## 4. Module catalog (as of Stage 6)
+
+| Domain | Modules (`src/modules/*`) | API surface |
+|---|---|---|
+| Identity & access | identity (auth, users, RBAC, audit, notifications, search) | `/api/v1/auth/**`, `/api/v1/office/users|roles|audit-logs|invitations` |
+| People & cases | people, beneficiaries, cases, documents | `/api/v1/office/people|beneficiaries|households|cases` |
+| Fundraising | donations (donors, campaigns, recurring, sponsors, gateway, allocations) | `/api/v1/office/donors|donations|campaigns|recurring|sponsors|allocations|reconciliations` |
+| Empowerment & production | empowerment, production | `/api/v1/office/programs|enrollments|production|producers` |
+| Commerce & inventory | shop (products, orders, returns, shipping), inventory | `/shop` storefront + `/api/v1/office/products|orders|shipments|inventory` |
+| Finance (Stage 5) | finance (posting, transactions, disbursements, banks, reports, transparency, findings) | `/api/v1/office/finance/**`, `/api/v1/public/transparency` |
+| Organization & HR (Stage 6) | org, hr | `/api/v1/office/org/**`, `/api/v1/office/hr/**` |
+| Workflow & calendar (Stage 6) | tasks, calendar | `/api/v1/office/tasks/**`, `/api/v1/office/calendar/**` |
+| CMS & communication (Stage 6) | cms, communication, notifications center | `/api/v1/office/cms/**`, `/api/v1/office/communication/**`, `/api/v1/public/content` |
+| Configuration & monitoring (Stage 6) | settings, monitoring, dashboard | `/api/v1/office/settings|monitoring|admin` |
+
+Cross-cutting seams: payment gateway (D-018), shipping provider (D-024),
+SMS/email transports (D-033), statement-import parsers (Stage 5), ledger posting bridges
+(D-025). Decisions D-001…D-034 in `DECISIONS.md`.

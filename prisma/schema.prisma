@@ -55,6 +55,7 @@ model Person {
   sponsorReps      SponsorRepresentative[] @relation("SponsorRepPerson")
   producers        Producer[]
   disbursementPayees SupportDisbursement[]
+  employeeRecords    Employee[]            @relation("EmployeePerson")
 
   @@index([lastName, firstName])
   @@index([status])
@@ -202,6 +203,15 @@ model User {
   rolesAssigned       UserRole[]          @relation("RoleAssigner")
   invitationsCreated  StaffInvitation[]   @relation("InvitationCreator")
   notificationsSent   Notification[]      @relation("NotificationCreator")
+  // Stage 6 relations
+  employeeProfile     Employee?           @relation("EmployeeUser")
+  tasksAssigned       Task[]              @relation("TaskAssignee")
+  tasksCreated        Task[]              @relation("TaskCreator")
+  tasksEscalatedToMe  Task[]              @relation("TaskEscalationTarget")
+  taskComments        TaskComment[]       @relation("TaskCommentAuthor")
+  eventsOrganized     CalendarEvent[]     @relation("EventOrganizer")
+  eventAttendances    CalendarAttendee[]  @relation("EventAttendee")
+  contentAuthored     ContentPage[]       @relation("ContentAuthor")
 
   @@index([status])
   @@index([phone])
@@ -332,6 +342,8 @@ model Department {
   children    Department[]      @relation("DeptTree")
   memberships StaffMembership[]
   invitations StaffInvitation[]
+  teams       Team[]
+  employees   Employee[]        @relation("EmployeeDepartment")
 
   @@index([parentId])
 }
@@ -438,6 +450,10 @@ model Notification {
   link        String?
   readAt      DateTime?
   sentAt      DateTime  @default(now())
+  // Stage 6 notification center
+  priority    String    @default("normal") // normal | high | urgent
+  eventKind   String? // donation.success, task.assigned, …
+  deliveryMessageId String? // OutboundMessage row for email/sms channels
   createdById String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -446,6 +462,7 @@ model Notification {
 
   @@index([userId, readAt])
   @@index([userId, sentAt])
+  @@index([eventKind])
 }
 
 // ---------------------------------------------------------------------------
@@ -1174,15 +1191,22 @@ model OutboundMessage {
   kind        String
   subjectFa   String?
   bodyFa      String
-  status      String    @default("queued") // queued | sent | failed
+  status      String    @default("queued") // scheduled | queued | sent | failed
   error       String?
   sentAt      DateTime?
+  // Stage 6 communication center
+  priority    String    @default("normal") // normal | high | urgent
+  scheduledFor DateTime?
+  templateCode String? // MessageTemplate.code snapshot
+  providerMessageId String?
+  attempts    Int       @default(0)
   userId      String?
   relatedType String?
   relatedId   String?
   createdAt   DateTime  @default(now())
 
   @@index([kind, createdAt])
+  @@index([status, scheduledFor])
   @@index([userId])
 }
 
@@ -2393,4 +2417,531 @@ model AuditFinding {
 
   @@index([status, severity])
   @@index([subjectType, subjectId])
+}
+
+// ---------------------------------------------------------------------------
+// [18] Organization, HR, Tasks, Calendar, CMS, Communication, Monitoring — Stage 6
+// ---------------------------------------------------------------------------
+
+// --- §1 Organization management ---------------------------------------------
+
+// Branch / operational location. The foundation is a single legal entity (no
+// multi-tenancy — D-030); locations are organizational, future-expansion ready.
+model OrgLocation {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  nameFa    String
+  city      String?
+  address   String?
+  phone     String?
+  timezone  String   @default("Asia/Tehran")
+  isPrimary Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  teams     Team[]
+  employees Employee[]
+  events    CalendarEvent[]
+
+  @@index([isActive])
+}
+
+// Cross-functional team inside a department and (optionally) a location.
+model Team {
+  id           String      @id @default(cuid())
+  code         String      @unique
+  nameFa       String
+  departmentId String?
+  locationId   String?
+  leadUserId   String?
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  department   Department? @relation(fields: [departmentId], references: [id])
+  location     OrgLocation? @relation(fields: [locationId], references: [id])
+
+  @@index([departmentId])
+}
+
+// Job positions (titles with levels) — assignments live on Employee.
+model JobPosition {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  titleFa       String
+  level         String   @default("staff") // lookup: position_level
+  family        String? // lookup: position_family (administrative/social_work/finance/tech/…)
+  descriptionFa String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  employees     Employee[]
+
+  @@index([family])
+}
+
+// Organizational policies — versioned documents (append-only history via rows).
+model OrgPolicy {
+  id            String    @id @default(cuid())
+  code          String // e.g. org_policy.attendance — not unique: history keeps versions
+  titleFa       String
+  bodyFa        String
+  category      String    @default("general") // lookup: org_policy_category
+  version       Int       @default(1)
+  status        String    @default("active") // draft | active | retired
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([code, version])
+  @@index([status])
+}
+
+// --- §2 Employee management (HR kept separate from public profiles) ---------
+
+// HR master record over the registry Person + office User. Salary and sensitive
+// fields are P3: masked without `employee.salary.view`, every access audited.
+model Employee {
+  id             String       @id @default(cuid())
+  userId         String       @unique // office account (StaffMembership)
+  personId       String
+  positionId     String?
+  departmentId   String?
+  locationId     String?
+  managerId      String?
+  employmentType String       @default("full_time") // full_time | part_time | contract | volunteer
+  status         String       @default("probation") // probation | active | on_leave | suspended | terminated | resigned
+  hiredAt        DateTime?
+  contractKind   String? // permanent | fixed_term | project
+  contractStart  DateTime?
+  contractEnd    DateTime?
+  baseSalaryToman Int?        // P3 — never exposed without employee.salary.view
+  workPhone      String? // P2
+  notes          String? // P2
+  version        Int          @default(1)
+  deletedAt      DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  user           User         @relation("EmployeeUser", fields: [userId], references: [id])
+  person         Person       @relation("EmployeePerson", fields: [personId], references: [id])
+  position       JobPosition? @relation(fields: [positionId], references: [id])
+  department     Department?  @relation("EmployeeDepartment", fields: [departmentId], references: [id])
+  location       OrgLocation? @relation(fields: [locationId], references: [id])
+  manager        Employee?    @relation("EmployeeManager", fields: [managerId], references: [id])
+  reports        Employee[]   @relation("EmployeeManager")
+  documents      EmployeeDocument[]
+  skills         EmployeeSkill[]
+  trainings      TrainingParticipant[]
+  history        EmploymentHistoryEntry[]
+  taskAssignments Task[]       @relation("TaskAssigneeEmployee")
+
+  @@index([departmentId])
+  @@index([status])
+  @@index([personId])
+}
+
+// Employee documents — private storage (no public URLs), per-read audit.
+model EmployeeDocument {
+  id           String   @id @default(cuid())
+  employeeId   String
+  kind         String   @default("other") // contract | degree | id | evaluation | other
+  name         String
+  storagePath  String // storage/private/employees/… — never public
+  mimeType     String
+  sizeBytes    Int
+  checksum     String
+  uploadedById String?
+  createdAt    DateTime @default(now())
+  employee     Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId])
+}
+
+model EmployeeSkill {
+  id         String   @id @default(cuid())
+  employeeId String
+  skill      String
+  level      String   @default("basic") // basic | intermediate | advanced | expert
+  note       String?
+  createdAt  DateTime @default(now())
+  employee   Employee @relation(fields: [employeeId], references: [id])
+
+  @@unique([employeeId, skill])
+}
+
+// Trainings (courses) and participation.
+model Training {
+  id          String    @id @default(cuid())
+  code        String    @unique // TRN-1405-####
+  titleFa     String
+  description String?
+  providerFa  String?
+  startsAt    DateTime?
+  endsAt      DateTime?
+  capacity    Int?
+  status      String    @default("planned") // planned | ongoing | completed | cancelled
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  participants TrainingParticipant[]
+
+  @@index([status])
+}
+
+model TrainingParticipant {
+  id          String    @id @default(cuid())
+  trainingId  String
+  employeeId  String
+  status      String    @default("enrolled") // enrolled | attended | completed | absent
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  training    Training  @relation(fields: [trainingId], references: [id])
+  employee    Employee  @relation(fields: [employeeId], references: [id])
+
+  @@unique([trainingId, employeeId])
+}
+
+// Append-only employment history (hires, promotions, transfers, status/salary
+// changes, contracts, terminations). Rows are never updated or deleted.
+model EmploymentHistoryEntry {
+  id         String   @id @default(cuid())
+  employeeId String
+  kind       String // hired | promotion | transfer | department_change | status_change | salary_change | contract | termination
+  fromValue  String?
+  toValue    String?
+  note       String?
+  effectiveAt DateTime @default(now())
+  actorId    String?
+  createdAt  DateTime @default(now())
+  employee   Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, effectiveAt])
+}
+
+// --- §3 Task & workflow management -------------------------------------------
+
+// Reusable internal task system, linkable to any business entity.
+model Task {
+  id                String    @id @default(cuid())
+  taskNo            String    @unique // TSK-1405-####
+  titleFa           String
+  descriptionFa     String?
+  assigneeUserId    String?
+  createdById       String
+  departmentId      String?
+  priority          String    @default("normal") // low | normal | high | urgent
+  status            String    @default("todo") // todo | in_progress | blocked | done | cancelled
+  dueAt             DateTime?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  escalationLevel   Int       @default(0)
+  escalatedToUserId String?
+  relatedEntityType String? // SupportCase | FinancialTransaction | Order | Campaign | Program | …
+  relatedEntityId   String?
+  relatedLabel      String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  assigneeUser      User?     @relation("TaskAssignee", fields: [assigneeUserId], references: [id])
+  creator           User      @relation("TaskCreator", fields: [createdById], references: [id])
+  escalatedTo       User?     @relation("TaskEscalationTarget", fields: [escalatedToUserId], references: [id])
+  assigneeEmployee  Employee? @relation("TaskAssigneeEmployee", fields: [assigneeUserId], references: [userId])
+  comments          TaskComment[]
+  attachments       TaskAttachment[]
+  reminders         TaskReminder[]
+
+  @@index([assigneeUserId, status])
+  @@index([status, dueAt])
+  @@index([relatedEntityType, relatedEntityId])
+}
+
+model TaskComment {
+  id            String   @id @default(cuid())
+  taskId        String
+  authorUserId  String
+  bodyFa        String
+  createdAt     DateTime @default(now())
+  task          Task     @relation(fields: [taskId], references: [id])
+  author        User     @relation("TaskCommentAuthor", fields: [authorUserId], references: [id])
+
+  @@index([taskId])
+}
+
+model TaskAttachment {
+  id           String   @id @default(cuid())
+  taskId       String
+  name         String
+  storagePath  String // private storage scope "tasks"
+  mimeType     String
+  sizeBytes    Int
+  checksum     String
+  uploadedById String?
+  createdAt    DateTime @default(now())
+  task         Task     @relation(fields: [taskId], references: [id])
+
+  @@index([taskId])
+}
+
+model TaskReminder {
+  id          String    @id @default(cuid())
+  taskId      String
+  remindAt    DateTime
+  sentAt      DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  task        Task      @relation(fields: [taskId], references: [id])
+
+  @@index([remindAt, sentAt])
+}
+
+// --- §4 Calendar & scheduling -------------------------------------------------
+
+model CalendarEvent {
+  id                String    @id @default(cuid())
+  eventNo           String    @unique // EVT-1405-####
+  kind              String    @default("meeting") // meeting | appointment | beneficiary_visit | follow_up | campaign | production | reminder | internal
+  titleFa           String
+  descriptionFa     String?
+  startAt           DateTime
+  endAt             DateTime?
+  allDay            Boolean   @default(false)
+  locationFa        String?
+  locationId        String?
+  organizerUserId   String
+  status            String    @default("planned") // planned | confirmed | done | cancelled
+  relatedEntityType String?
+  relatedEntityId   String?
+  recurrence        String    @default("none") // none | daily | weekly | monthly
+  recurrenceUntil   DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  organizer         User      @relation("EventOrganizer", fields: [organizerUserId], references: [id])
+  location          OrgLocation? @relation(fields: [locationId], references: [id])
+  attendees         CalendarAttendee[]
+
+  @@index([startAt])
+  @@index([kind, status])
+  @@index([organizerUserId])
+}
+
+model CalendarAttendee {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String
+  response  String   @default("pending") // pending | accepted | declined
+  createdAt DateTime @default(now())
+  event     CalendarEvent @relation(fields: [eventId], references: [id])
+  user      User     @relation("EventAttendee", fields: [userId], references: [id])
+
+  @@unique([eventId, userId])
+}
+
+// --- §5 Content management (CMS) ----------------------------------------------
+
+// Pages / articles / news / success stories with the mandated 6-step workflow:
+// draft → in_review → approved → scheduled → published → archived (SoD:
+// publisher ≠ last editor — D-031). Public site reads ONLY published rows.
+model ContentPage {
+  id                String    @id @default(cuid())
+  slug              String    @unique
+  kind              String    @default("page") // page | article | news | success_story
+  titleFa           String
+  excerptFa         String?
+  bodyFa            String
+  coverImagePath    String? // public /uploads/media
+  status            String    @default("draft") // draft | in_review | approved | scheduled | published | archived
+  scheduledPublishAt DateTime?
+  publishedAt       DateTime?
+  archivedAt        DateTime?
+  authorUserId      String
+  lastEditorUserId  String?
+  reviewerUserId    String?
+  publisherUserId   String?
+  seoTitleFa        String?
+  seoDescriptionFa  String?
+  seoKeywords       String?
+  pinned            Boolean   @default(false)
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  author            User      @relation("ContentAuthor", fields: [authorUserId], references: [id])
+
+  @@index([kind, status])
+  @@index([status, scheduledPublishAt])
+}
+
+model Faq {
+  id         String   @id @default(cuid())
+  questionFa String
+  answerFa   String
+  category   String?
+  sortOrder  Int      @default(0)
+  isActive   Boolean  @default(true)
+  updatedById String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+model Banner {
+  id         String    @id @default(cuid())
+  titleFa    String
+  subtitleFa String?
+  imagePath  String
+  link       String?
+  placement  String    @default("home_hero") // home_hero | home_strip | shop_side | content
+  sortOrder  Int       @default(0)
+  isActive   Boolean   @default(true)
+  startsAt   DateTime?
+  endsAt     DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([placement, isActive])
+}
+
+// Public media bucket under /uploads/media (magic-byte sniffed, image types).
+model MediaAsset {
+  id          String   @id @default(cuid())
+  name        String
+  storagePath String   @unique
+  mimeType    String
+  sizeBytes   Int
+  altFa       String?
+  uploadedById String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Testimonial {
+  id          String   @id @default(cuid())
+  authorNameFa String
+  authorRoleFa String?
+  bodyFa      String
+  rating      Int      @default(5)
+  status      String   @default("pending") // pending | approved | published | rejected
+  submittedByUserId String?
+  reviewedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status])
+}
+
+model NavMenu {
+  id        String  @id @default(cuid())
+  key       String  @unique // public_main | public_footer
+  titleFa   String
+  isActive  Boolean @default(true)
+  items     NavMenuItem[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model NavMenuItem {
+  id        String   @id @default(cuid())
+  menuId    String
+  labelFa   String
+  href      String
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  menu      NavMenu  @relation(fields: [menuId], references: [id])
+
+  @@index([menuId, sortOrder])
+}
+
+// --- §6 Communication center ---------------------------------------------------
+
+// Reusable message templates with {{placeholder}} variables.
+model MessageTemplate {
+  id             String   @id @default(cuid())
+  code           String   @unique // e.g. donation.success.sms
+  channel        String // sms | email | in_app
+  subjectPattern String? // email only
+  bodyPattern    String
+  variablesJson  String   @default("[]") // ["donorName","amount", …]
+  isActive       Boolean  @default(true)
+  version        Int      @default(1)
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([channel])
+}
+
+// Internal announcements targeted at all / a department / a role.
+model Announcement {
+  id           String    @id @default(cuid())
+  titleFa      String
+  bodyFa       String
+  audienceKind String    @default("all") // all | department | role
+  audienceRef  String? // department code or role code
+  pinned       Boolean   @default(false)
+  status       String    @default("draft") // draft | published | archived
+  publishedAt  DateTime?
+  createdById  String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([status, publishedAt])
+}
+
+// Generic per-user notification preference matrix (staff & public) — overrides
+// the per-event default matrix. JSON: { eventKind: { in_app, email, sms } }.
+model UserNotificationPreference {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  prefsJson String   @default("{}")
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+}
+
+// --- §9 Audit & monitoring ------------------------------------------------------
+
+// Background job executions (recurring charges, sweeps, dispatch runners…).
+// Runners are invoked by authorized endpoints; JobRun records each run.
+model JobRun {
+  id         String    @id @default(cuid())
+  jobKind    String // recurring_charges | message_dispatch | task_escalation | cms_sweep | ledger_sync | campaign_sweep
+  status     String    @default("running") // running | success | failed
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  resultJson String?
+  error      String?
+  triggeredBy String?  // user id (manual) | null (system)
+  createdAt  DateTime  @default(now())
+
+  @@index([jobKind, startedAt])
+}
+
+// Backup executions recorded by ops (real backups run outside the app —
+// DEPLOYMENT.md §Backup); this log makes their status auditable.
+model BackupLog {
+  id           String    @id @default(cuid())
+  kind         String // db_full | db_incremental | files_full
+  storageLabel String
+  sizeBytes    Int?
+  checksum     String?
+  status       String    @default("success") // success | failed | unverified
+  startedAt    DateTime
+  finishedAt   DateTime?
+  note         String?
+  recordedById String?
+  createdAt    DateTime  @default(now())
+
+  @@index([startedAt])
+}
+
+// --- §10 Administration dashboard ------------------------------------------------
+
+// Per-user widget visibility/order for the organization-wide dashboard.
+model UserDashboardPrefs {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  widgetsJson String   @default("[]") // ordered widget keys the user chose
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
 }

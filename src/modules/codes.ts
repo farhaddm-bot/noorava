@@ -289,3 +289,30 @@ export const nextFindingNo = () =>
     (c) => Number.parseInt(c.split("-")[2]!, 10),
     (n) => `AFD-${jalaliYear()}-${String(n).padStart(2, "0")}`,
   );
+
+// ---------------------------------------------------------------------------
+// Stage 6 code generators — tasks, calendar events, trainings.
+// ---------------------------------------------------------------------------
+export const nextWorkflowTaskNo = () =>
+  maxBasedNext(
+    (c) => db.task.findUnique({ where: { taskNo: c }, select: { id: true } }),
+    db.task.findFirst({ orderBy: { taskNo: "desc" }, select: { taskNo: true } }).then((r) => r && { code: r.taskNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `TSK-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextEventNo = () =>
+  maxBasedNext(
+    (c) => db.calendarEvent.findUnique({ where: { eventNo: c }, select: { id: true } }),
+    db.calendarEvent.findFirst({ orderBy: { eventNo: "desc" }, select: { eventNo: true } }).then((r) => r && { code: r.eventNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `EVT-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextTrainingNo = () =>
+  maxBasedNext(
+    (c) => db.training.findUnique({ where: { code: c }, select: { id: true } }),
+    db.training.findFirst({ orderBy: { code: "desc" }, select: { code: true } }).then((r) => r && { code: r.code }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `TRN-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );

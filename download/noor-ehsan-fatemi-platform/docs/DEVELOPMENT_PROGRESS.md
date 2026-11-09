@@ -5,6 +5,145 @@
 
 ---
 
+## Stage 6 — Organization, HR, Tasks, Calendar, CMS, Communication, Configuration & Monitoring ✅ COMPLETE
+
+**Date:** 2026-11-09 · **Per:** owner's STAGE 6 prompt (11 modules). Builds on the Stage 1
+identity/RBAC core (22 roles, audit log), Stage 2 people registry (no duplicate identities)
+and Stage 3–5 domain data (real KPI sources for the admin dashboard). Decisions
+**D-030…D-034** recorded.
+
+### What was shipped
+
+1. **Organization management (§1):** `OrgLocation` (branches/operational sites with a
+   single-primary invariant), `Team` (inside a department + location + lead), `JobPosition`
+   (level/family lookups), versioned `OrgPolicy` (new version retires the previous — history
+   kept), org chart payload (department tree + teams + positions + reporting lines via
+   `Employee.managerId`). **Single foundation, NO multi-tenancy** (D-030); adding a branch is
+   data entry — departments/teams/events/employees all carry an optional locationId.
+2. **Employee management (§2):** `Employee` HR master 1:1 over the office account + registry
+   Person — kept SEPARATE from public profiles. Employment type/status lifecycle, contract
+   kind/window, position/department/location/manager (manager ≠ self), optimistic locking.
+   **Salary is P3:** stripped from list payloads, masked on detail without
+   `employee.salary.view`, every unmasked read audited (`employee.salary.viewed`). Skills,
+   trainings (capacity + duplicate guards, participation states), employee documents (private
+   storage) and **append-only** employment history where salary values are NEVER persisted.
+   Access roles surfaced read-only from `UserRole`.
+3. **Task & workflow management (§3):** reusable `Task` (`TSK-1405-####`, distinct from
+   production `PTK-`) with assignment, 4 priorities, due dates, validated status flow
+   (done/cancelled terminal), comments (notify participants, not self), attachments (private
+   storage), reminders (runner-delivered), business-entity links (SupportCase /
+   FinancialTransaction / Order / Campaign / Program / Internal) and **escalation**:
+   overdue open tasks gain a level (≤ configured max) and notify a department manager —
+   JobRun-tracked. Actor rule: creator/assignee/escalation-target or `task.close` drive
+   status AND priority (both enforced — a service gap found by verification).
+4. **Calendar & scheduling (§4):** `CalendarEvent` with all mandated kinds (meetings,
+   appointments, beneficiary visits, follow-ups, campaign/production schedules, reminders)
+   + attendees with RSVP (own-response only) + recurrence (daily/weekly/monthly with an
+   end anchor, ≤90 occurrences expanded at create, deterministic window math verified) —
+   Jalali presentation across the console via lib/jalali.
+5. **Content management (§5):** full CMS for the public site — pages, articles, news,
+   success stories, FAQs, banners, media, testimonials, navigation menus, per-page SEO
+   metadata — with the mandated **draft → in_review → approved → scheduled → published →
+   archived** workflow, per-gate permissions and **publish SoD: the author/last editor can
+   never approve or publish their own revision** (D-031); scheduling accepts an explicit
+   publish time (immediate when null) and the CMS sweep publishes due pages
+   (JobRun-tracked); editing a published page demotes it to draft (version+1). Public
+   routes `/articles`, `/articles/[slug]`, `/p/[slug]`, `/faq` read ONLY published rows.
+6. **Communication center (§6):** `MessageTemplate` (dotted codes, `{{placeholder}}`
+   extraction/interpolation, versioned), internal `Announcement` (all/department/role
+   audiences with fan-out), message history + delivery status over the extended
+   `OutboundMessage` (scheduled/queued/sent/failed, attempts, provider response),
+   per-user preference matrices, scheduled sends, and **provider abstractions**
+   (`SmsTransport`/`EmailTransport`, console transport default; settings-selectable —
+   real providers plug into the seam without touching business logic, D-033).
+7. **Notification center (§7):** centralized `dispatchToUser(userId, eventKind, payload)`
+   resolving the channel matrix (user prefs → event override → configurable defaults;
+   **in-app never muted**), priorities, event-kind taxonomy, delivery linkage to
+   OutboundMessage, read/unread surface for both portals. Wired into tasks (assignment,
+   comments, completion, escalation, reminders), calendar invites and announcements.
+8. **System configuration (§8):** protected settings module (`/office/settings`) driven by
+   a code registry (11 groups covering foundation info, currency/timezone/Jalali,
+   financial approvals, payment gateway, SMS/email providers, storage, security policies,
+   approval thresholds, revenue share, campaign config, notification defaults). **Secrets
+   are write-only**: masked on every read (D-032), changes audited as facts, non-editable
+   registry entries rejected, unknown keys 404, version bump per change.
+9. **Audit & monitoring (§9):** monitoring console (`/office/monitoring`, `system.health.view`):
+   security window (failed logins, denials, failed ops, lockouts, active sessions) with a
+   recent-events feed, integration health (gateway callbacks, SMS/email modes + last
+   results, scheduled/failed outbox), system health (uptime, DB size, users/staff, task
+   backlog, 24h audit volume), **background job runs** (`JobRun` for all seven runners with
+   manual triggers behind `monitor.job.run`) and **backup status** (ops-recorded
+   `BackupLog` + 30-day roll-up). The Stage 1 audit-log explorer remains the row-level tool.
+10. **Administration dashboard (§10):** `/office/admin` with 12 widget definitions, each
+    carrying its required permission — entitlement = deny-by-default subset; per-user
+    selection stored and re-filtered on write AND read; KPI aggregates computed server-side
+    from live tables only (users/staff, cases funding, donations, finance ledger + banks,
+    orders, tasks, calendar, content, communication, audit window, org structure, store).
+11. **Testing (§11):** unit suite `tests/unit/stage6.test.ts` (64 tests) + integration
+    `scripts/stage6_verify.mjs` (**138 checks**) covering employee access boundaries
+    (salary masking + audit), CMS publishing permissions (SoD denials, invalid
+    transitions, scheduled sweep, public 404s), notification delivery (assignment,
+    comments, announcements, preferences round-trip, read-state), configuration security
+    (secret masking, plaintext-absence scan, non-editable rejection), task assignment +
+    escalation + priority boundaries, calendar recurrence/RSVP, monitoring/backup
+    permissions, dashboard entitlement — plus page-guard and mirror regressions.
+
+### Verification
+
+| Item | Result |
+|---|---|
+| Unit tests (`bun test`) | **227/227** (64 stage-6: task + CMS workflow maps, slugify, template rendering, placeholder extraction, widget entitlement, settings registry/secret mask, job/calendar/HR vocabularies, 11 validator schemas, TSK/EVT/TRN generator shapes) |
+| Integration (`scripts/stage6_verify.mjs`) | **146/146** — org structure (location/team/position, policy v2 append+retire, chart, auditor read), employee boundaries (P3 salary masked/stripped + audited, duplicate-profile 409, skills/history/trainings guards), tasks (assignment notification, flow validation, comment notifications, priority SoD, escalation runner on overdue task, runner denial), calendar (beneficiary visit, weekly recurrence series, RSVP, view-only denial), CMS (draft invisible publicly, author publish SoD 400, reviewer self-approval 400, reviewer publish denial, CEO publish, scheduled→sweep→public, bundle, FAQ boundaries), communication (templates, announcements fan-out, scheduled-not-dispatched-early, message history, preferences, read-state), settings security (finance 403, secret masked on write AND read, plaintext never present, non-editable 400, policy-driven runner), monitoring (worker 403, auditor console, JobRun rows, backup record/view, salary-view/settings/denial audit probes), admin dashboard (worker 403, entitlement filtering, selection round-trip, KPI payloads), documents & media uploads (binary-safe multipart: P3 employee doc upload/stream audited, task attachment actor rule, public media served, denials), 10 office pages render + 3 unauthorized 307s, public pages 200/404, mirror intact |
+| Stage 1–5 regression | **51/51 · 92/92 · 115/115 · 130/130 · 127/127** still green |
+| Lint | 0 errors / 0 warnings (full project) |
+| Build | `next build` ✓ compiled successfully (standalone output) |
+| Browser | admin dashboard, settings, tasks console, public articles/faq verified visually (RTL, Persian, live KPIs, permission-filtered widgets) |
+
+### Notable fixes found by verification
+
+- **Duplicate code generator:** a `nextTaskNo` already existed for production tasks
+  (`PTK-`); the workflow generator renamed `nextWorkflowTaskNo` (`TSK-`) — caught by the
+  bundler at first verify run.
+- **Task priority bypassed the actor rule:** `setPriority` initially lacked the
+  creator/assignee/target guard — an uninvolved user could re-prioritize others' tasks;
+  fixed and regression-covered.
+- **CMS reviewer SoD was escapable:** approving required author ≠ reviewer, but a page
+  with no recorded last editor let the author approve their own revision; condition
+  tightened to author OR last editor.
+- **Scheduled publishing had no clock:** the `scheduled` transition persisted no publish
+  time, so the sweep never fired; the transition now accepts `scheduledPublishAt`
+  (immediate default) — sweep verified end-to-end.
+- **Monitoring crashed on SQLite BigInt:** `PRAGMA page_count/page_size` return BigInt —
+  serialized to Number before JSON.
+- **Verify-script determinism:** user-lookup hardened (retry + explicit assertions), the
+  invalid-transition probe moved to a throwaway task (the main task must stay open for
+  escalation), recurrence window extended past the boundary occurrence, and a cleanup
+  section now archives all suite-created content so the public site stays clean.
+
+### Known limitations (explicit, non-blocking)
+
+- Media/employee-document/task-attachment uploads are endpoint-complete (magic-byte
+  sniffed; media into the public `/uploads/media` bucket, HR/task docs into private
+  storage with per-read audits); the console UIs for these three surfaces show registry
+  metadata — the in-panel upload widgets are Stage 7 polish.
+- Task attachments reuse private document storage; inline preview is download-only until
+  the hardening-stage viewer.
+- Notification delivery tracking counts attempts/provider responses but a dead-letter
+  requeue UI is a hardening task (failed rows are visible in the outbox today).
+- BackupLog records executions performed outside the app (documented ops procedure) —
+  automating actual backup execution is infrastructure work outside the app boundary
+  (DEPLOYMENT.md).
+- Announcement email/SMS fan-out follows per-user preference matrices but sends through
+  the console transport until OD-04/OD-05 providers are chosen.
+- Org chart renders lists/trees, not a graphical diagram — a visual chart is polish, not
+  structure.
+
+### Next stage
+
+**Stage 7 per the owner's next prompt.** Stage 6 code is frozen until then.
+
+---
+
 ## Stage 5 — Finance, Accounting and Financial Transparency ✅ COMPLETE
 
 **Date:** 2026-11-09 · **Per:** owner's STAGE 5 prompt (12 modules). Builds directly on the
