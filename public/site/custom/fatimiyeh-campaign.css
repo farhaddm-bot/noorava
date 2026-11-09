@@ -1,0 +1,48 @@
+/*!
+ * fatimiyeh-campaign.css — v1.0.0
+ * پویش توزیع بستهٔ معیشتی در ایام فاطمیه — استایل سکشن + لایت‌باکس پوستر
+ * رنگ‌ها: زمینهٔ شب‌رنگ فیروزه‌ایِ سوگوار + نوار سرخِ سینه‌به‌سر (اهداف پوستر) + طلایی
+ */
+.nec-fat-campaign{position:relative;overflow:hidden;background:linear-gradient(165deg,#0b3d3a 0%,#062e2b 55%,#042f2e 100%);color:#ecfdf5;}
+.nec-fat-band{height:10px;background:linear-gradient(90deg,#991b1b,#7f1d1d 28%,#b91c1c 50%,#7f1d1d 72%,#991b1b);border-bottom:2px solid #d4a72c;}
+.nec-fat-wrap{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:330px minmax(0,1fr);gap:44px;align-items:center;padding:48px 16px 56px;}
+.nec-fat-poster{margin:0;cursor:zoom-in;}
+.nec-fat-poster img{display:block;width:100%;border-radius:16px;border:1px solid rgba(252,211,77,.35);box-shadow:0 22px 48px rgba(0,0,0,.5);transition:transform .25s ease;}
+.nec-fat-poster:hover img{transform:scale(1.015);}
+.nec-fat-poster figcaption{margin-top:9px;text-align:center;font-size:11px;color:rgba(236,254,255,.6);}
+.nec-fat-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 14px;border-radius:999px;background:rgba(252,211,77,.12);border:1px solid rgba(252,211,77,.45);color:#fcd34d;font-size:12px;font-weight:700;}
+.nec-fat-body h2{margin:14px 0 10px;font-size:clamp(22px,3vw,30px);font-weight:800;color:#fff;line-height:1.5;}
+.nec-fat-lead{font-size:14px;line-height:2;color:rgba(236,254,255,.85);margin:0 0 20px;}
+.nec-fat-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px;}
+.nec-fat-stats>div{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.15);border-radius:14px;padding:14px 8px;text-align:center;}
+.nec-fat-stats b{display:block;font-size:19px;font-weight:800;color:#fcd34d;line-height:1.4;}
+.nec-fat-stats span{display:block;font-size:11px;color:rgba(236,254,255,.72);margin-top:3px;}
+.nec-fat-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:rgba(255,255,255,.07);border:1px dashed rgba(252,211,77,.55);border-radius:14px;padding:12px 16px;}
+.nec-fat-card-lab{width:100%;font-size:11px;font-weight:700;color:rgba(236,254,255,.75);}
+.nec-fat-card-num{direction:ltr;unicode-bidi:isolate;font-size:19px;font-weight:800;letter-spacing:2px;color:#fff;font-variant-numeric:tabular-nums;}
+.nec-fat-copy{border:0;border-radius:10px;padding:9px 16px;background:#fcd34d;color:#7c2d12;font-size:12px;font-weight:700;cursor:pointer;transition:background .15s ease;font-family:inherit;}
+.nec-fat-copy:hover{background:#fbbf24;}
+.nec-fat-cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;}
+.nec-fat-join{border:0;border-radius:12px;padding:13px 24px;background:#d97706;color:#fff;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 8px 20px rgba(217,119,6,.35);transition:all .15s ease;font-family:inherit;}
+.nec-fat-join:hover{background:#b45309;transform:translateY(-1px);}
+.nec-fat-more{display:inline-flex;align-items:center;border:1px solid rgba(255,255,255,.28);border-radius:12px;padding:12px 18px;color:#ccfbf1;font-size:13px;font-weight:600;text-decoration:none;transition:all .15s ease;}
+.nec-fat-more:hover{background:rgba(255,255,255,.08);border-color:rgba(252,211,77,.5);}
+.nec-fat-note{margin:16px 0 0;font-size:12px;line-height:1.9;color:rgba(236,254,255,.62);}
+@media (max-width:860px){
+  .nec-fat-wrap{grid-template-columns:1fr;gap:28px;padding:36px 16px 44px;}
+  .nec-fat-poster{max-width:330px;margin:0 auto;}
+  .nec-fat-stats b{font-size:16px;}
+  .nec-fat-card-num{font-size:16px;}
+}
+/* لایت‌باکس مشترک */
+.nec-lightbox{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(2,32,30,.78);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);direction:rtl;}
+.nec-lightbox[hidden]{display:none;}
+.nec-lightbox-card{display:flex;flex-direction:column;max-width:920px;width:100%;max-height:92vh;background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6);}
+.nec-lightbox-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;background:#134e4a;color:#fff;flex:none;}
+.nec-lightbox-head b{font-size:14px;font-weight:800;}
+.nec-lightbox-close{border:0;background:rgba(255,255,255,.14);color:#fff;width:32px;height:32px;border-radius:10px;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit;}
+.nec-lightbox-close:hover{background:rgba(255,255,255,.26);}
+.nec-lightbox-body{overflow:auto;background:#f1f5f9;padding:14px;display:flex;justify-content:center;}
+.nec-lightbox-body img{max-width:100%;height:auto;border-radius:8px;}
+.nec-lightbox-foot{flex:none;padding:9px 18px;font-size:11px;color:#475569;background:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;}
+body[data-nec-modal-lock]{overflow:hidden;}

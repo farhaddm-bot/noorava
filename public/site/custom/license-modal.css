@@ -1,0 +1,11 @@
+/*!
+ * license-modal.css — v1.0.0
+ * نمایش «مجوز رسمی وزارت کشور» در فوتر — بندانگشتی واقعی + لایت‌باکس
+ * توجه: استایل لایت‌باکس مشترک (.nec-lightbox*) از fatimiyeh-campaign.css
+ * می‌آید که همیشه در همین صفحه لود می‌شود.
+ */
+.nec-lic-thumb{width:34px;height:34px;border-radius:9px;object-fit:cover;object-position:center top;box-shadow:0 0 0 1px rgba(255,255,255,.28);flex:none;}
+a[data-nec-license-card]{cursor:zoom-in;}
+.nec-lic-modal .nec-lightbox-card{max-width:980px;}
+.nec-lic-modal .nec-lightbox-body img{width:100%;}
+.nec-lic-modal .nec-lightbox-head{background:#0f766e;}
