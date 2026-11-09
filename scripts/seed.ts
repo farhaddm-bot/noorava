@@ -166,6 +166,19 @@ const PERMISSIONS: Array<[string, string, string]> = [
   ["store.dashboard.view", "order", "View the store management dashboard"],
   ["producer.own.view", "public", "Producer portal: view own tasks, products, earnings"],
   ["producer.own.task.manage", "public", "Producer portal: update progress and submit own tasks"],
+  // Finance & accounting (Stage 5 additions)
+  ["finance.account.manage", "finance", "Manage the chart of accounts"],
+  ["finance.period.manage", "finance", "Manage accounting periods and closing"],
+  ["finance.bank.manage", "finance", "Manage bank accounts and statement imports"],
+  ["finance.bank.reconcile", "finance", "Match/ignore bank statement lines (reconciliation)"],
+  ["finance.disbursement.create", "finance", "Create support-case disbursements (installments)"],
+  ["finance.disbursement.approve", "finance", "Approve support-case disbursements (SoD: not creator)"],
+  ["finance.disbursement.pay", "finance", "Execute approved disbursements (records bank reference)"],
+  ["finance.transaction.reverse", "finance", "Reverse posted financial transactions (creates mirror)"],
+  ["finance.sync.run", "finance", "Run the ledger posting sync (idempotent back-fill)"],
+  ["transparency.manage", "report", "Build/validate/review transparency snapshots (publish is separate)"],
+  ["audit.finding.manage", "compliance", "Record audit findings (auditor, read-only elsewhere)"],
+  ["finance.audit.view", "finance", "Read-only auditor access to the finance console"],
   // Public portal capabilities (public family)
   ["account.own.view", "public", "Use own account area"],
   ["donation.own.view", "public", "View own donations and receipts"],
@@ -199,6 +212,8 @@ const INTERNAL_ROLES: Array<{
       "helprequest.view", "payment.gateway.manage", "datarequest.manage",
       "donor.view", "recurring.view",
       "revenue_policy.view", "store.dashboard.view",
+      // Stage 5 — owner publication authority over the transparency portal
+      "transparency.publish", "finance.audit.view",
     ]),
   },
   {
@@ -215,6 +230,9 @@ const INTERNAL_ROLES: Array<{
       "order.cancel", "order.refund.approve", "shipment.view", "ledger.view",
       "finance.transaction.approve", "expense.approve", "finance.report.view",
       "finance.report.export", "report.view", "report.export", "transparency.publish",
+      // Stage 5 — CEO gates
+      "finance.period.manage", "finance.transaction.reverse", "finance.audit.view",
+      "finance.disbursement.approve", "transparency.manage",
       "org.view", "department.manage", "employee.view", "content.view", "content.publish",
       "contactmessage.view", "helprequest.view", "session.revoke",
       "donor.view", "donation.refund.approve", "recurring.view", "sponsorship.document.manage",
@@ -250,6 +268,11 @@ const INTERNAL_ROLES: Array<{
       "donor.view", "donor.update", "donor.segment.manage", "donation.refund.propose",
       "donation.refund.approve", "recurring.view", "recurring.manage", "sponsorship.document.manage",
       "producer.entitlement.approve", "producer.payout.create", "revenue_policy.view",
+      // Stage 5 — finance console
+      "finance.account.manage", "finance.period.manage", "finance.bank.manage", "finance.bank.reconcile",
+      "finance.disbursement.create", "finance.disbursement.approve", "finance.disbursement.pay",
+      "finance.transaction.reverse", "finance.sync.run", "transparency.manage", "finance.audit.view",
+      "finance.transaction.approve",
     ]),
   },
   {
@@ -261,6 +284,10 @@ const INTERNAL_ROLES: Array<{
       "expense.create", "expense.pay", "finance.reconciliation.run", "finance.report.view",
       "finance.report.export", "order.view", "report.view", "helprequest.view",
       "donor.view", "donor.update", "donation.refund.propose", "recurring.view",
+      // Stage 5 — finance officer
+      "finance.bank.manage", "finance.bank.reconcile", "finance.disbursement.create",
+      "finance.sync.run", "finance.audit.view", "finance.transaction.approve",
+      "finance.disbursement.pay", "finance.transaction.reverse",
     ]),
   },
   {
@@ -374,6 +401,8 @@ const INTERNAL_ROLES: Array<{
       "finance.report.view", "org.view", "employee.view", "content.view", "helprequest.view",
       "contactmessage.view", "donor.view", "recurring.view",
       "revenue_policy.view", "store.dashboard.view",
+      // Stage 5 — auditor portal (read-only + findings)
+      "finance.audit.view", "audit.finding.manage", "finance.report.export",
     ]),
   },
   {
@@ -505,6 +534,7 @@ async function main() {
     { email: "comm@noorehsan.local", password: "NecComm!2026x", nameFa: "نگار سلیمی", role: "COMMUNICATION_MANAGER", dept: "PR", empNo: "EMP-0008" },
     { email: "inventory@noorehsan.local", password: "NecInv!2026x", nameFa: "کریم صادری", role: "INVENTORY_MANAGER", dept: "INVENTORY", empNo: "EMP-0009" },
     { email: "empower@noorehsan.local", password: "NecEmpower!2026x", nameFa: "هانیه توحیدی", role: "EMPOWERMENT_MANAGER", dept: "EMPOWERMENT", empNo: "EMP-0010" },
+    { email: "officer@noorehsan.local", password: "NecOfficer!2026x", nameFa: "سعید قاسمی", role: "FINANCE_OFFICER", dept: "FINANCE", empNo: "EMP-0011" },
   ];
   for (const member of demoTeam) {
     const exists = await db.user.findUnique({ where: { email: member.email } });
@@ -1230,6 +1260,137 @@ async function main() {
     }
   }
   console.log("demo empowerment program ensured (1, 2 enrollments)");
+
+  // -----------------------------------------------------------------------
+  // Stage 5 — finance seed: chart of accounts, bank account, open period,
+  // configurable approval policy, expense categories.
+  // -----------------------------------------------------------------------
+  const COA: Array<{ code: string; nameFa: string; classification: string; normalSide: string; kind: string; parent?: string; postable?: boolean }> = [
+    { code: "1000", nameFa: "دارایی‌ها", classification: "asset", normalSide: "debit", kind: "other", postable: false },
+    { code: "1010", nameFa: "بانک‌ها", classification: "asset", normalSide: "debit", kind: "bank", parent: "1000", postable: false },
+    { code: "1020", nameFa: "صندوق‌ها", classification: "asset", normalSide: "debit", kind: "cash", parent: "1000", postable: false },
+    { code: "1021", nameFa: "صندوق نقدی مرکزی", classification: "asset", normalSide: "debit", kind: "cash", parent: "1020" },
+    { code: "1030", nameFa: "حساب‌های تسویه درگاه", classification: "asset", normalSide: "debit", kind: "gateway_clearing", parent: "1000", postable: false },
+    { code: "1031", nameFa: "تسویه درگاه پرداخت", classification: "asset", normalSide: "debit", kind: "gateway_clearing", parent: "1030" },
+    { code: "2000", nameFa: "بدهی‌ها", classification: "liability", normalSide: "credit", kind: "other", postable: false },
+    { code: "2100", nameFa: "قابل پرداخت به تولیدکنندگان", classification: "liability", normalSide: "credit", kind: "producer_payable", parent: "2000", postable: false },
+    { code: "2101", nameFa: "بدهی سهم تولیدکنندگان", classification: "liability", normalSide: "credit", kind: "producer_payable", parent: "2100" },
+    { code: "2200", nameFa: "وجوه مقیدشده (اهدافی)", classification: "liability", normalSide: "credit", kind: "restricted_fund", parent: "2000", postable: false },
+    { code: "2201", nameFa: "وجوه مقیدشده — پرونده‌های حمایتی", classification: "liability", normalSide: "credit", kind: "restricted_fund", parent: "2200" },
+    { code: "2202", nameFa: "وجوه مقیدشده — کمپین‌ها", classification: "liability", normalSide: "credit", kind: "restricted_fund", parent: "2200" },
+    { code: "2203", nameFa: "وجوه مقیدشده — برنامه‌های توانمندسازی", classification: "liability", normalSide: "credit", kind: "restricted_fund", parent: "2200" },
+    { code: "3000", nameFa: "خالص دارایی‌ها", classification: "equity", normalSide: "credit", kind: "unrestricted_net_asset", postable: false },
+    { code: "3100", nameFa: "خالص دارایی آزاد", classification: "equity", normalSide: "credit", kind: "unrestricted_net_asset", parent: "3000" },
+    { code: "4000", nameFa: "درآمدها", classification: "income", normalSide: "credit", kind: "other", postable: false },
+    { code: "4100", nameFa: "درآمد کمک‌های مالی", classification: "income", normalSide: "credit", kind: "donation_income", parent: "4000", postable: false },
+    { code: "4101", nameFa: "کمک‌های نقدی عمومی", classification: "income", normalSide: "credit", kind: "donation_income", parent: "4100" },
+    { code: "4102", nameFa: "کمک‌های مستمر", classification: "income", normalSide: "credit", kind: "donation_income", parent: "4100" },
+    { code: "4200", nameFa: "درآمد فروشگاه", classification: "income", normalSide: "credit", kind: "sales_revenue", parent: "4000", postable: false },
+    { code: "4201", nameFa: "فروش محصولات", classification: "income", normalSide: "credit", kind: "sales_revenue", parent: "4200" },
+    { code: "4300", nameFa: "سایر درآمدها", classification: "income", normalSide: "credit", kind: "other_income", parent: "4000", postable: false },
+    { code: "4301", nameFa: "درآمد متفرقه", classification: "income", normalSide: "credit", kind: "other_income", parent: "4300" },
+    { code: "4900", nameFa: "برگشت درآمد (متقابل)", classification: "income", normalSide: "debit", kind: "contra_income", parent: "4000", postable: false },
+    { code: "4901", nameFa: "برگشت کمک‌های مالی", classification: "income", normalSide: "debit", kind: "contra_income", parent: "4900" },
+    { code: "5000", nameFa: "هزینه‌ها", classification: "expense", normalSide: "debit", kind: "other", postable: false },
+    { code: "5100", nameFa: "هزینه‌های حمایتی", classification: "expense", normalSide: "debit", kind: "expense_program", parent: "5000", postable: false },
+    { code: "5101", nameFa: "پرداخت‌های نقدی حمایتی", classification: "expense", normalSide: "debit", kind: "expense_program", parent: "5100" },
+    { code: "5200", nameFa: "هزینه‌های اداری و عمومی", classification: "expense", normalSide: "debit", kind: "expense_admin", parent: "5000", postable: false },
+    { code: "5201", nameFa: "اجاره و خدمات", classification: "expense", normalSide: "debit", kind: "expense_admin", parent: "5200" },
+    { code: "5202", nameFa: "حقوق و دستمزد", classification: "expense", normalSide: "debit", kind: "expense_admin", parent: "5200" },
+    { code: "5203", nameFa: "ایاب و ذهاب و مخابرات", classification: "expense", normalSide: "debit", kind: "expense_admin", parent: "5200" },
+    { code: "5300", nameFa: "هزینه‌های جذب کمک", classification: "expense", normalSide: "debit", kind: "expense_fundraising", parent: "5000", postable: false },
+    { code: "5301", nameFa: "کمپین و تبلیغات", classification: "expense", normalSide: "debit", kind: "expense_fundraising", parent: "5300" },
+    { code: "5400", nameFa: "بهای تمام‌شده و تولید", classification: "expense", normalSide: "debit", kind: "cost_of_goods", parent: "5000", postable: false },
+    { code: "5401", nameFa: "سهم تولیدکنندگان (بهای کالا)", classification: "expense", normalSide: "debit", kind: "cost_of_goods", parent: "5400" },
+  ];
+  for (const a of COA) {
+    const existing = await db.financeAccount.findUnique({ where: { code: a.code } });
+    if (existing) continue;
+    await db.financeAccount.create({
+      data: {
+        code: a.code,
+        nameFa: a.nameFa,
+        classification: a.classification,
+        normalSide: a.normalSide,
+        kind: a.kind,
+        isPostable: a.postable !== false,
+        parentAccountId: a.parent ? (await db.financeAccount.findUnique({ where: { code: a.parent } }))?.id ?? null : null,
+      },
+    });
+  }
+  console.log(`chart of accounts ensured (${COA.length} accounts)`);
+
+  // Default bank account linked to its asset account
+  const demoBank = await db.bankAccount.findFirst({ where: { labelFa: "بانک ملت — حساب شفافیت (نمونه)" } });
+  if (!demoBank) {
+    const lastAsset = await db.financeAccount.findFirst({ where: { code: { startsWith: "1011" } }, orderBy: { code: "desc" } });
+    const bankAccCode = `1011${String((lastAsset ? Number.parseInt(lastAsset.code.slice(4), 10) : 0) + 1).padStart(2, "0")}`;
+    const parentBank = await db.financeAccount.findUnique({ where: { code: "1010" } });
+    const acc = await db.financeAccount.create({
+      data: { code: bankAccCode, nameFa: "بانک ملت — ***7714", classification: "asset", normalSide: "debit", kind: "bank", parentAccountId: parentBank?.id ?? null },
+    });
+    await db.bankAccount.create({
+      data: {
+        labelFa: "بانک ملت — حساب شفافیت (نمونه)",
+        bankName: "بانک ملت",
+        accountNumberMasked: "***7714",
+        sheba: "IR1201200000000011117714",
+        branchName: "شعبهٔ مرکزی",
+        openingBalanceToman: 50_000_000,
+        accountId: acc.id,
+      },
+    });
+    await db.financeAccount.update({ where: { id: acc.id }, data: { bankAccountId: (await db.bankAccount.findFirst({ where: { labelFa: "بانک ملت — حساب شفافیت (نمونه)" } }))!.id } });
+    console.log("demo bank account ensured (linked to " + bankAccCode + ")");
+  } else {
+    console.log("demo bank account exists (skipped)");
+  }
+
+  // Open accounting period for the current Jalali year
+  const periodName = `سال مالی ${toJalali(now.getUTCFullYear(), now.getUTCMonth() + 1, now.getUTCDate())[0]}`;
+  const existingPeriod = await db.accountingPeriod.findUnique({ where: { nameFa: periodName } });
+  if (!existingPeriod) {
+    const gy = now.getUTCFullYear();
+    await db.accountingPeriod.create({
+      data: { nameFa: periodName, startDate: new Date(Date.UTC(gy, 2, 21)), endDate: new Date(Date.UTC(gy + 1, 2, 20)) },
+    });
+    console.log(`accounting period ensured: ${periodName}`);
+  }
+
+  // Configurable approval policy (thresholds documented in DATA_MODEL §7)
+  const policyDefaults: Record<string, string> = {
+    "finance.approval_policy": JSON.stringify([
+      { maxToman: 50_000_000, levels: 1 },
+      { maxToman: 200_000_000, levels: 2 },
+      { maxToman: null, levels: 2, requiresCeo: true },
+    ]),
+    "finance.sensitive_kinds": JSON.stringify(["adjustment", "refund"]),
+  };
+  for (const [key, valueJson] of Object.entries(policyDefaults)) {
+    await db.systemSetting.upsert({
+      where: { key },
+      create: { key, valueJson, valueType: "json", description: "STAGE 5 finance configuration (configurable)" },
+      update: {},
+    });
+  }
+  const expenseCategories: Array<[string, string]> = [
+    ["rent_utilities", "اجاره و خدمات"],
+    ["payroll", "حقوق و دستمزد"],
+    ["transport_comm", "ایاب و ذهاب و مخابرات"],
+    ["campaign_marketing", "کمپین و تبلیغات"],
+    ["case_support", "پرداخت حمایتی پرونده"],
+    ["program_cost", "هزینهٔ برنامهٔ توانمندسازی"],
+    ["production_material", "مواد تولید"],
+    ["other_admin", "سایر هزینه‌های اداری"],
+  ];
+  for (const [code, labelFa] of expenseCategories) {
+    await db.lookupValue.upsert({
+      where: { family_code: { family: "finance_expense_category", code } },
+      create: { family: "finance_expense_category", code, labelFa },
+      update: { labelFa },
+    });
+  }
+  console.log("finance settings + expense categories ensured");
 
   console.log(`== Stage 1 seed: done at ${now.toISOString()} ==`);
 }

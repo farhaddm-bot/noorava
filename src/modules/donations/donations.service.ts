@@ -301,6 +301,9 @@ export async function handlePaymentCallback(
     });
     const receipt = await issueReceipt(donation.id, null, meta);
     await autoAllocateRestricted(donation.id, meta);
+    // Stage 5 bridge: best-effort ledger posting (income | restricted fund).
+    const { tryPost, postDonationIncome } = await import("@/modules/finance/posting.service");
+    await tryPost(() => postDonationIncome(donation.id, meta), `Donation:${donation.id}`);
     await audit({
       actorUserId: donation.userId,
       action: "payment.verified",
@@ -508,6 +511,9 @@ export async function recordOfficeDonation(input: OfficeDonationInput, actor: { 
     ip: meta.ip,
   });
   await autoAllocateRestricted(donation.id, meta);
+  // Stage 5 bridge: best-effort ledger posting for office-recorded gifts.
+  const { tryPost, postDonationIncome } = await import("@/modules/finance/posting.service");
+  await tryPost(() => postDonationIncome(donation.id, meta), `Donation:${donation.id}`);
   return { donation, receipt };
 }
 
@@ -624,6 +630,9 @@ export async function processRefund(refundId: string, actor: { userId: string },
     relatedType: "Donation",
     relatedId: refund.donationId,
   });
+  // Stage 5 bridge: best-effort refund posting (contra-income | restricted release).
+  const { tryPost, postDonationRefund } = await import("@/modules/finance/posting.service");
+  await tryPost(() => postDonationRefund(refundId, meta, actor.userId), `Refund:${refundId}`);
   return updated;
 }
 

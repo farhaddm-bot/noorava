@@ -54,6 +54,7 @@ model Person {
   donorProfile     DonorProfile?
   sponsorReps      SponsorRepresentative[] @relation("SponsorRepPerson")
   producers        Producer[]
+  disbursementPayees SupportDisbursement[]
 
   @@index([lastName, firstName])
   @@index([status])
@@ -594,6 +595,7 @@ model SupportCase {
   tasks                  CaseTask[]
   documents              CaseDocument[]
   assistance             Assistance[]
+  disbursements          SupportDisbursement[]
   interactions           InteractionLog[]
 
   @@index([status, priority])
@@ -712,6 +714,7 @@ model Assistance {
   createdAt           DateTime    @default(now())
   updatedAt           DateTime    @updatedAt
   theCase             SupportCase @relation(fields: [caseId], references: [id])
+  disbursements       SupportDisbursement[]
 
   @@index([caseId, status])
 }
@@ -2034,4 +2037,360 @@ model StockReservation {
 
   @@index([orderId])
   @@index([status, expiresAt])
+}
+
+// ===========================================================================
+// STAGE 5 — Finance, Accounting and Financial Transparency.
+//
+// Architecture (owner STAGE 5 §1): the following concepts are DISTINCT and
+// never interchangeable — PaymentTransaction (gateway attempts), Donation
+// (fundraising gift), DonationAllocation (funding permission), Expense,
+// SupportDisbursement (case payout execution), SalesRevenue (shop), Producer
+// Entitlements (producer share), Refund, BankTransactions (statement lines),
+// AccountingEntries (double-entry ledger), FinancialReports. Each bridge row
+// carries a traceable reference (refType/refId/refNo).
+//
+// Money: integer Toman everywhere (minor unit 1 Toman; Rial is display-only
+// ×10). No floats, ever (DATA_MODEL §1). LedgerEntry rows are append-only;
+// a posted transaction is immutable — corrections are reversing transactions.
+//
+// Double-entry model: every FinancialTransaction carries balanced LedgerEntry
+// lines (Σ debit == Σ credit) enforced transactionally at posting time.
+// ===========================================================================
+
+// --- Chart of accounts (configurable, hierarchical) ------------------------
+
+model FinanceAccount {
+  id               String   @id @default(cuid())
+  code             String   @unique // "1000", "2101", hierarchical prefixes
+  nameFa           String
+  classification   String // asset | liability | equity | income | expense
+  normalSide       String // debit | credit
+  kind             String // bank | cash | gateway_clearing | restricted_fund |
+  // unrestricted_net_asset | donation_income | sales_revenue | other_income |
+  // expense_program | expense_admin | producer_payable | cost_of_goods
+  parentAccountId  String?
+  isPostable       Boolean  @default(true) // leaves only (service enforces)
+  bankAccountId    String? // for bank/cash accounts
+  status           String   @default("active") // active | archived
+  description      String?
+  sortOrder        Int      @default(0)
+  createdById      String?
+  deletedAt        DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  parent           FinanceAccount?  @relation("AccountTree", fields: [parentAccountId], references: [id])
+  children         FinanceAccount[] @relation("AccountTree")
+  entries          LedgerEntry[]
+  bankAccount      BankAccount?
+
+  @@index([classification, status])
+  @@index([parentAccountId])
+}
+
+// --- Accounting periods & closing ------------------------------------------
+
+model AccountingPeriod {
+  id          String   @id @default(cuid())
+  nameFa      String   @unique // «سال مالی ۱۴۰۵»
+  startDate   DateTime
+  endDate     DateTime
+  status      String   @default("open") // open | closing | closed
+  closedById  String?
+  closedAt    DateTime?
+  notes       String?
+  transactions FinancialTransaction[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status])
+}
+
+// --- Financial transactions (header) + double-entry lines -------------------
+
+// kinds: income | expense | transfer | refund | adjustment | payment |
+// disbursement. Status: draft → pending_approval → (approved|rejected) →
+// posted → reversed (reversal point kept; originals immutable once posted).
+// postingKind distinguishes the bridge postings that share a source record
+// (income vs refund vs accrual …) for the (refType, refId) uniqueness.
+model FinancialTransaction {
+  id                String   @id @default(cuid())
+  txnNo             String   @unique // FTX-1405-#####
+  kind              String
+  postingKind       String? // auto-postings: donation_income | order_revenue |
+  // order_refund | donation_refund | producer_accrual | producer_payout |
+  // disbursement | manual (manual txns keep null)
+  refType           String? // Donation | Order | Refund | ProducerPayout |
+  // SupportDisbursement | BankStatementLine | Assistance
+  refId             String?
+  refNo             String? // human code snapshot (DN-…, SO-…, DSB-…)
+  date              DateTime
+  amountToman       Int // positive; direction lives on the entry lines
+  currency          String   @default("IRT") // integer Toman minor units
+  description       String
+  sourceLabel       String? // display label (e.g. bank account or payer)
+  destinationLabel  String?
+  category          String? // expense/income category (LookupValue family)
+  status            String   @default("draft")
+  // draft | pending_approval | approved | posted | rejected | reversed
+  periodId          String?
+  createdById       String
+  submittedAt       DateTime?
+  approvedById      String?
+  approvedAt        DateTime?
+  rejectedReason    String?
+  postedById        String?
+  postedAt          DateTime?
+  reversedByTxnId   String? @unique // the reversal transaction created later
+  bankStatementLineId String? // matched statement line (reconciliation)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  entries           LedgerEntry[]
+  approvals         TransactionApproval[]
+  events            TransactionEvent[]
+  documents         FinanceDocument[]
+  reversalOf        FinancialTransaction? @relation("TxnReversal", fields: [reversedByTxnId], references: [id])
+  reversalTarget    FinancialTransaction[] @relation("TxnReversal")
+  disbursements     SupportDisbursement[]
+  period            AccountingPeriod?     @relation(fields: [periodId], references: [id])
+  bankStatementLines BankStatementLine[]  @relation("StmtMatch")
+
+  @@unique([refType, refId, postingKind])
+  @@index([status, date])
+  @@index([kind, date])
+  @@index([refType, refId])
+}
+
+// Append-only double-entry line. debitToman XOR creditToman > 0.
+model LedgerEntry {
+  id          String               @id @default(cuid())
+  txnId       String
+  accountId   String
+  debitToman  Int                  @default(0)
+  creditToman Int                  @default(0)
+  memo        String?
+  createdAt   DateTime             @default(now())
+  txn         FinancialTransaction @relation(fields: [txnId], references: [id])
+  account     FinanceAccount       @relation(fields: [accountId], references: [id])
+
+  @@index([accountId, createdAt])
+  @@index([txnId])
+}
+
+// Approval workflow rows (configurable levels, SoD enforced in service).
+model TransactionApproval {
+  id            String               @id @default(cuid())
+  txnId         String
+  level         Int
+  decision      String // approved | rejected
+  approverUserId String
+  note          String?
+  createdAt     DateTime             @default(now())
+  txn           FinancialTransaction @relation(fields: [txnId], references: [id])
+
+  @@index([txnId])
+}
+
+// Full status history of a transaction (audit trail).
+model TransactionEvent {
+  id          String               @id @default(cuid())
+  txnId       String
+  fromStatus  String?
+  toStatus    String
+  note        String?
+  actorUserId String?
+  createdAt   DateTime             @default(now())
+  txn         FinancialTransaction @relation(fields: [txnId], references: [id])
+
+  @@index([txnId])
+}
+
+// Supporting documents (private storage, checksummed) for a transaction.
+model FinanceDocument {
+  id          String               @id @default(cuid())
+  txnId       String
+  titleFa     String
+  storagePath String // private storage key — never a public URL
+  mimeType    String
+  sizeBytes   Int
+  checksum    String
+  uploadedById String?
+  createdAt   DateTime             @default(now())
+  txn         FinancialTransaction @relation(fields: [txnId], references: [id])
+
+  @@index([txnId])
+}
+
+// --- Bank accounts & reconciliation -----------------------------------------
+
+model BankAccount {
+  id                  String   @id @default(cuid())
+  labelFa             String
+  bankName            String
+  accountNumberMasked String // e.g. «***4321» — full number never stored here
+  sheba               String? // IR… 24 digits (masked on public surfaces)
+  branchName          String?
+  currency            String   @default("IRT")
+  openingBalanceToman Int      @default(0)
+  status              String   @default("active") // active | archived
+  accountId           String   @unique // linked FinanceAccount (bank/cash asset)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  financeAccount      FinanceAccount @relation(fields: [accountId], references: [id])
+  statementLines      BankStatementLine[]
+  imports             BankStatementImport[]
+  disbursements       SupportDisbursement[]
+
+  @@index([status])
+}
+
+model BankStatementImport {
+  id            String      @id @default(cuid())
+  importNo      String      @unique // BSI-1405-####
+  bankAccountId String
+  periodStart   DateTime
+  periodEnd     DateTime
+  fileName      String
+  checksum      String
+  rowCount      Int
+  matchedCount  Int         @default(0)
+  ignoredCount  Int         @default(0)
+  format        String      @default("csv") // csv (documented) | ofx | xlsx
+  importedById  String
+  createdAt     DateTime    @default(now())
+  bankAccount   BankAccount @relation(fields: [bankAccountId], references: [id])
+  lines         BankStatementLine[]
+
+  @@index([bankAccountId, createdAt])
+}
+
+// One imported bank transaction. Matching is manual-first with suggested
+// candidates; an unmatched line is NOT invalid — it stays unmatched until a
+// human decides (STAGE 5 §6).
+model BankStatementLine {
+  id            String              @id @default(cuid())
+  importId      String
+  bankAccountId String
+  lineNo        Int
+  txnDate       DateTime
+  direction     String // in | out
+  amountToman   Int // always positive; direction carries the sign
+  referenceNo   String? // bank tracking/reference
+  description   String?
+  externalId    String? // bank statement identifier (dedup per account)
+  status        String              @default("unmatched") // unmatched | matched | ignored
+  matchRule     String? // manual | amount_date | reference | bank_id
+  matchedTxnId  String?
+  matchedById   String?
+  matchedAt     DateTime?
+  note          String?
+  import        BankStatementImport @relation(fields: [importId], references: [id])
+  bankAccount   BankAccount         @relation(fields: [bankAccountId], references: [id])
+  matchedTxn    FinancialTransaction? @relation("StmtMatch", fields: [matchedTxnId], references: [id])
+
+  @@unique([bankAccountId, lineNo, importId])
+}
+
+// --- Support disbursement (STAGE 5 §5) --------------------------------------
+
+// Execution layer over APPROVED Assistance rows: pays approved support cases
+// in one or more installments. Σ(disbursements paid|approved|pending_approval)
+// ≤ approved assistance balance — enforced transactionally. Every paid row
+// posts a FinancialTransaction (postingKind=disbursement) and can carry a
+// bank reference + receipt number for reconciliation.
+model SupportDisbursement {
+  id              String      @id @default(cuid())
+  disbursementNo  String      @unique // DSB-1405-####
+  caseId          String
+  assistanceId    String? // approved Assistance row (optional: direct case pay)
+  installmentNo   Int         @default(1)
+  installmentCount Int?
+  scheduledDate   DateTime?
+  amountToman     Int
+  payeePersonId   String?
+  payeeNameSnapshot String?
+  paymentMethod   String      @default("bank_transfer") // bank_transfer | cash | pos
+  bankAccountId   String?
+  referenceNo     String? // bank reference / receipt of transfer
+  receiptNo       String? // disbursement receipt issued to payee
+  status          String      @default("pending_approval")
+  // pending_approval | approved | paid | failed | cancelled | reversed
+  txnId           String? // FinancialTransaction (postingKind=disbursement)
+  createdById     String
+  approvedById    String?
+  approvedAt      DateTime?
+  paidById        String?
+  paidAt          DateTime?
+  cancelledReason String?
+  reversalOfId    String? @unique
+  note            String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  theCase         SupportCase @relation(fields: [caseId], references: [id])
+  assistance      Assistance? @relation(fields: [assistanceId], references: [id])
+  payee           Person?     @relation(fields: [payeePersonId], references: [id])
+  bankAccount     BankAccount? @relation(fields: [bankAccountId], references: [id])
+  txn             FinancialTransaction? @relation(fields: [txnId], references: [id])
+
+  @@index([caseId, status])
+  @@index([status, scheduledDate])
+}
+
+// --- Transparency pipeline (STAGE 5 §8–9) ------------------------------------
+
+// Versioned publication snapshots. The public module reads ONLY published
+// rows' dataJson — never internal accounting tables. Published snapshots are
+// immutable; a new publication = a new version row (history retained).
+model TransparencySnapshot {
+  id             String    @id @default(cuid())
+  snapshotNo     String    @unique // TRS-1405-##
+  titleFa        String
+  periodStart    DateTime
+  periodEnd      DateTime
+  scopeJson      String    @default("{}") // module flags included in build
+  dataJson       String    @default("{}") // aggregate payload (built by engine)
+  validationJson String?   // integrity + privacy scan results
+  status         String    @default("draft")
+  // draft | validated | reviewed | approved | published | archived
+  version        Int       @default(1)
+  createdById    String
+  validatedById  String?
+  validatedAt    DateTime?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  approvedById   String?
+  approvedAt     DateTime?
+  publishedAt    DateTime?
+  note           String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, periodEnd])
+}
+
+// --- Auditor portal (STAGE 5 §10) --------------------------------------------
+
+// Read-only auditors record findings; finance answers/resolve/closes.
+model AuditFinding {
+  id            String    @id @default(cuid())
+  findingNo     String    @unique // AFD-1405-##
+  severity      String // low | medium | high
+  subjectType   String // FinancialTransaction | SupportDisbursement |
+  // BankStatementLine | ReconciliationBatch | TransparencySnapshot | General
+  subjectId     String?
+  refNo         String?
+  titleFa       String
+  detailFa      String
+  status        String    @default("open") // open | acknowledged | resolved | closed
+  createdById   String // auditor
+  respondedById String?
+  responseNote  String?
+  resolvedAt    DateTime?
+  closedById    String?
+  closedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, severity])
+  @@index([subjectType, subjectId])
 }

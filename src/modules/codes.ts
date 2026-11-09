@@ -246,3 +246,46 @@ export const nextProducerNo = () =>
     (c) => Number.parseInt(c.split("-")[1]!, 10),
     (n) => `PRC-${String(n).padStart(4, "0")}`,
   );
+
+// ---------------------------------------------------------------------------
+// Stage 5 code generators — finance & accounting.
+// ---------------------------------------------------------------------------
+export const nextTxnNo = () =>
+  maxBasedNext(
+    (c) => db.financialTransaction.findUnique({ where: { txnNo: c }, select: { id: true } }),
+    db.financialTransaction.findFirst({ orderBy: { txnNo: "desc" }, select: { txnNo: true } }).then((r) => r && { code: r.txnNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `FTX-${jalaliYear()}-${String(n).padStart(5, "0")}`,
+  );
+
+export const nextImportNo = () =>
+  maxBasedNext(
+    (c) => db.bankStatementImport.findUnique({ where: { importNo: c }, select: { id: true } }),
+    db.bankStatementImport.findFirst({ orderBy: { importNo: "desc" }, select: { importNo: true } }).then((r) => r && { code: r.importNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `BSI-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextDisbursementNo = () =>
+  maxBasedNext(
+    (c) => db.supportDisbursement.findUnique({ where: { disbursementNo: c }, select: { id: true } }),
+    db.supportDisbursement.findFirst({ orderBy: { disbursementNo: "desc" }, select: { disbursementNo: true } }).then((r) => r && { code: r.disbursementNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `DSB-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextSnapshotNo = () =>
+  maxBasedNext(
+    (c) => db.transparencySnapshot.findUnique({ where: { snapshotNo: c }, select: { id: true } }),
+    db.transparencySnapshot.findFirst({ orderBy: { snapshotNo: "desc" }, select: { snapshotNo: true } }).then((r) => r && { code: r.snapshotNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `TRS-${jalaliYear()}-${String(n).padStart(2, "0")}`,
+  );
+
+export const nextFindingNo = () =>
+  maxBasedNext(
+    (c) => db.auditFinding.findUnique({ where: { findingNo: c }, select: { id: true } }),
+    db.auditFinding.findFirst({ orderBy: { findingNo: "desc" }, select: { findingNo: true } }).then((r) => r && { code: r.findingNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `AFD-${jalaliYear()}-${String(n).padStart(2, "0")}`,
+  );

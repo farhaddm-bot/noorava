@@ -326,6 +326,13 @@ export async function onOrderPaymentSettled(
     await createEntitlementsForOrder(order.id, seeds, meta);
   }
 
+  // Stage 5 bridge: best-effort double-entry postings (revenue + producer
+  // accrual). Failures never break the payment flow — the finance sync
+  // console back-fills idempotently.
+  const { tryPost, postOrderRevenue, postProducerAccrual } = await import("@/modules/finance/posting.service");
+  await tryPost(() => postOrderRevenue(order.id, meta), `Order:${order.id}`);
+  await tryPost(() => postProducerAccrual(order.id, meta), `Order-accrual:${order.id}`);
+
   await audit({
     action: "order.paid",
     entityType: "Order",

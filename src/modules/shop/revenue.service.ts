@@ -331,6 +331,9 @@ export async function payPayout(id: string, reference: string | undefined, actor
       relatedId: id,
     });
   }
+  // Stage 5 bridge: best-effort double-entry posting (producer payable ← bank).
+  const { tryPost, postProducerPayout } = await import("@/modules/finance/posting.service");
+  await tryPost(() => postProducerPayout(id, meta, actor.userId), `Payout:${id}`);
   return result;
 }
 

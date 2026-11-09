@@ -91,8 +91,12 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "finance",
     labelFa: "مالی",
     items: [
-      { labelFa: "دفتر مالی", permission: "ledger.view", stage: 4 },
-      { labelFa: "هزینه‌ها", permission: "expense.create", stage: 4 },
+      { labelFa: "دفتر مالی", href: "/office/finance", permission: "ledger.view" },
+      { labelFa: "تراکنش‌های مالی", href: "/office/finance/transactions", permission: "ledger.view" },
+      { labelFa: "کدینگ و دوره‌ها", href: "/office/finance/accounts", permission: "ledger.view" },
+      { labelFa: "پرداخت‌های حمایتی", href: "/office/finance/disbursements", permission: "ledger.view" },
+      { labelFa: "بانک و مغایرت‌گیری", href: "/office/finance/banks", permission: "ledger.view" },
+      { labelFa: "گزارش‌های مالی", href: "/office/finance/reports", permission: "finance.report.view" },
       { labelFa: "مغایرت‌گیری درگاه", href: "/office/reconciliations", permission: "finance.reconciliation.run" },
     ],
   },
@@ -103,7 +107,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelFa: "گزارش‌های حمایت", href: "/office/reports", permission: "report.view" },
       { labelFa: "گزارش‌های کمک‌های مالی", href: "/office/reports/donations", permission: "report.view" },
       { labelFa: "گزارش‌های سازمانی", permission: "report.view", stage: 10 },
-      { labelFa: "شفافیت", permission: "transparency.publish", stage: 10 },
+      { labelFa: "شفافیت", href: "/office/transparency", permission: "transparency.manage" },
     ],
   },
   {
@@ -134,7 +138,10 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     key: "audit",
     labelFa: "سجل حسابرسی",
-    items: [{ labelFa: "رویدادهای حسابرسی", href: "/office/audit", permission: "audit.view" }],
+    items: [
+      { labelFa: "رویدادهای حسابرسی", href: "/office/audit", permission: "audit.view" },
+      { labelFa: "پرتال بازرس مالی", href: "/office/audit-fin", permission: "finance.audit.view" },
+    ],
   },
 ];
 
