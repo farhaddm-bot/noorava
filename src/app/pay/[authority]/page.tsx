@@ -10,17 +10,23 @@ export const dynamic = "force-dynamic";
 /**
  * Sandbox hosted payment page — mimics an Iranian PSP checkout. The buttons
  * call the sandbox harness endpoint, which SIGNS a callback and runs the same
- * server-side verification pipeline as a real gateway (D-017).
+ * server-side verification pipeline as a real gateway (D-018/D-020).
+ * Subject-aware: donations (Stage 3) and shop orders (Stage 4).
  */
 export default async function PayPage({ params }: { params: Promise<{ authority: string }> }) {
   const { authority } = await params;
   const tx = await db.paymentTransaction.findUnique({
     where: { authority },
-    include: { donation: { select: { donationNo: true, status: true } } },
+    include: {
+      donation: { select: { donationNo: true, status: true } },
+      order: { select: { orderNo: true, status: true } },
+    },
   });
   if (!tx || tx.gateway !== "nec_sandbox") notFound();
 
   const expired = tx.expiresAt < new Date() || !["initiated", "redirected"].includes(tx.status);
+  const subjectNo = tx.subjectType === "order" ? tx.order?.orderNo : tx.donation?.donationNo;
+  const subjectLabel = tx.subjectType === "order" ? "شماره سفارش خرید" : "شماره کمک";
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-gradient-to-b from-teal-950 to-slate-900 p-4" dir="rtl">
@@ -35,8 +41,8 @@ export default async function PayPage({ params }: { params: Promise<{ authority:
             <span className="font-bold">موسسه خیریه نور احسان فاطمی</span>
           </div>
           <div className="flex items-center justify-between text-sm">
-            <span className="text-slate-500">شماره سفارش</span>
-            <span className="ltr-iso font-medium">{tx.donation.donationNo}</span>
+            <span className="text-slate-500">{subjectLabel}</span>
+            <span className="ltr-iso font-medium">{subjectNo ?? "—"}</span>
           </div>
           <div className="flex items-center justify-between rounded-xl bg-teal-50 px-4 py-3">
             <span className="text-sm text-slate-500">مبلغ قابل پرداخت</span>
@@ -53,7 +59,7 @@ export default async function PayPage({ params }: { params: Promise<{ authority:
 
           <p className="text-center text-[10px] leading-relaxed text-slate-400">
             این صفحه بخشی از محیط آزمایشی پلتفرم است و هیچ پول واقعی جابه‌جا نمی‌شود.
-            پس از انتخاب نتیجه، بازگشت امضاشده به خیریه انجام و تنها پاسخِ صحت‌سنجی‌شدهٔ سرور ملاک ثبت کمک است.
+            پس از انتخاب نتیجه، بازگشت امضاشده به خیریه انجام و تنها پاسخِ صحت‌سنجی‌شدهٔ سرور ملاک ثبت نهایی است.
           </p>
         </div>
       </div>

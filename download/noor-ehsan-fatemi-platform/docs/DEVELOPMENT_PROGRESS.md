@@ -5,6 +5,124 @@
 
 ---
 
+## Stage 4 — Empowerment, Production, E-commerce, Inventory & Fulfillment ✅ COMPLETE
+
+**Date:** 2026-11-09 · **Per:** owner's STAGE 4 prompt (12 modules). Stage 3 report's
+expected "immutable ledger" scope landed as the append-only producer ledger (D-022); a
+general double-entry finance module stays a future stage.
+
+### What was shipped
+
+1. **Empowerment programs (§1):** 7 categories via `program_category` lookup
+   (vocational_training…business_development); full field set (objectives, audience,
+   eligibility, dates, capacity, budget, trainers via `ProgramTrainer`, documents in
+   private storage); 6-status lifecycle draft→active⇄paused→completed/cancelled→archived
+   with capacity guard at activation; lazy end-date sweep. Verified SoD-style validation
+   and Persian UI («توانمندسازی» group live in the sidebar).
+2. **Participants (§2):** enrollment of beneficiaries with duplicate (409) and capacity
+   guards, attendance (unique per session), skills, assessments (entry/midterm/final/
+   practical), certificates `CRT-…` (completion-gated, one per enrollment), employment
+   outcomes (referred/interviewed/employed/self_employed), production capability,
+   follow-up tasks with completion.
+3. **Production (§3):** workshops, work orders (`WO-…`, 6 states incl. quality_hold,
+   material+other costs), tasks assigned to producers (`PTK-…`, start/progress/submit/
+   approve/reject with producer notifications), QC inspections (fail/rework → quality
+   hold), material consumption through the inventory engine, finished-goods registration
+   (`production_output` movement, moving-average unit cost back-posted to the product).
+4. **Products (§4):** catalog with categories (seeded to the site's 10 shop categories),
+   kinds physical/handmade/made_to_order/limited_stock, SKU/slug, specs, weight/dimensions,
+   shipping notes, variants, bundles, bulk-pricing tiers, images (`/uploads/products`,
+   magic-byte sniffed), **publish SoD: the last editor cannot publish**, archive;
+   availability computed from live inventory; made-to-order lead times.
+5. **Producer revenue share (§5, D-021/D-022):** versioned policies (product → category →
+   producer → global resolution; lines must sum to 100%); every sale snapshots policy id/
+   version/percentages/basis; entitlement per order line with pending→approved→payable→
+   paid (+ reversed/adjusted) and append-only event history; **`ProducerLedgerEntry` is an
+   append-only signed ledger** — statements are Σ rows, balances never overwritten;
+   payouts are batches (finance creates, CEO approves — creator cannot approve, pay marks
+   entitlements paid and writes the negative entry). Return window guards payable.
+6. **E-commerce (§6, D-024):** the real storefront lives at `/shop` (catalog with search/
+   categories/sort/pagination, product pages with maker stories, persistent cart, checkout
+   with server-side repricing + shipping cost, order tracking) — integrated with the
+   public site's visual language; the frozen mirror stays untouched and its simulated shop
+   section is historical. Payments ride the Stage-3 gateway pipeline end-to-end.
+7. **Orders (§7):** the mandated 12-state lifecycle with a validated transition map +
+   full history; partial fulfillment via `OrderItem.fulfillStatus`; auto invoice
+   (`INV-…`) on verification; cancellation releases reservations; returns
+   (`RET-…`): customer files on own delivered order → approve → receive (restock via
+   `sale_return`) → refund (order refunded, producer earning reversed through the ledger).
+8. **Inventory (§8, D-023):** warehouses, storage locations, raw materials + finished
+   goods, receipts/issues/transfers/adjustments as documented operations fanning into an
+   append-only movement ledger with balanceAfter; **atomic conditional decrements** make
+   overselling impossible (proven by a parallel-checkout test); checkout reservations with
+   payment-window TTL; moving-average valuation report; reorder thresholds; negative stock
+   requires the explicit `inventory.allow_negative_stock` setting.
+9. **Shipping (§9):** methods (post/tipax/pickup seeded) with base+per-kg and free-over
+   costs computed server-side; shipments (`SHP-…`) with tracking numbers via a
+   `ShippingProvider` abstraction (manual carrier today — Iranian post/logistics plug in
+   later); shipment status mirrors onto orders (in_transit→shipped, delivered→delivered,
+   returned→returned).
+10. **Store dashboard (§10):** live KPIs — total/pending orders, sales, best-sellers,
+    low-stock, production backlog, producer earnings/pending payouts, open returns;
+    store-manager role cards flipped from "pending" to live aggregates.
+11. **Producer portal (§11):** `/account/producer` gated by `UserRole(PRODUCER,
+    scopeType="producer", scopeId)` + the `producers.portal_enabled` switch; one-time
+    password-set token on enable (same UX as sponsor reps); producers see ONLY their own
+    tasks/products/earnings/ledger; start/progress/submit actions feed the office review
+    flow; disable revokes the scoped role immediately.
+12. **Payments for orders (§4 of Stage 3 reused):** `PaymentTransaction` generalized
+    (D-020) — subject-aware callbacks keep signature→amount→idempotency→expiry semantics;
+    duplicate signed callbacks are `already_verified` no-ops; forged callbacks audited and
+    redirected as rejected; failed payments cancel the order and release reservations;
+    guest idempotency keys honored.
+
+### Verification
+
+| Item | Result |
+|---|---|
+| Unit tests (`bun test`) | **125/125** (23 new: order 12-state map, program/production lifecycles, shipping math, movement kinds, checkout Persian-digit validation, policy schema, producer-task schema, stage-4 code generator shapes) |
+| Integration (`scripts/stage4_verify.mjs`) | **130/130** — storefront catalog (drafts hidden), guest checkout + hosted payment page + signature-verified settlement, idempotent replay, forged + duplicate callbacks, auto invoice, payment failure → cancel + reservation release, 12-state transitions incl. invalid-transition rejection, role denials, shipment lifecycle consuming reservations, sale movements, entitlement math (70% snapshot per line), payout SoD + ledger, customer return → restock + refund + earning reversal, inventory over-issue rejection, receipt/adjustment/transfer, parallel-checkout oversell prevention (reserved ≤ onHand invariant), work orders/tasks/QC/finished goods, producer portal isolation (foreign task blocked; non-producer denied), program enrollment dup/capacity guards, attendance/assessment/certificate, product publish SoD, store dashboard aggregates, 13 audit action families, mirror regression |
+| Stage 1 regression | **51/51** still green |
+| Stage 2 regression | **92/92** still green |
+| Stage 3 regression | **115/115** still green (one fix: reconciliation report is now subject-aware for order transactions) |
+| Lint | 0 errors / 0 warnings |
+| Seed | idempotent; 9-series demo fixtures (workshop WSH-9001, producers PRC-9001..3 incl. portal account `producer@noorehsan.local / NecProduce!2026x`, 2 raw materials, 4 products, categories, shipping methods, default policy RSP-9001, program PRG-…-901 + 2 enrollments, inventory@/empower@ demo staff) |
+| Browser/mirror | mirror 200 with `#shop` intact; `/shop`, `/shop/[slug]`, `/shop/checkout` render 200; all 10 office pages render for authorized roles and 307-redirect for unauthorized (deny-by-default) |
+
+### Notable fixes found by verification
+
+- `reconciliationReport` (Stage 3) crashed on order-subject transactions
+  (`tx.donation.status` with null donation) — made subject-aware; stage-3 suite green again.
+- `nextCertificateNo` crashed when every enrollment certificate was NULL (max+1 parse on
+  null) — generator now filters non-null codes.
+- Enrollment duplicate check ran after the capacity guard (409 was masked by a 400) —
+  reordered so duplicates surface as conflicts first.
+- Publish SoD tightened: the creator who never handed off is also barred from publishing.
+- Concurrent-checkout acceptance asserts integrity invariants (≥1 winner, losers fail
+  loudly, reserved ≤ onHand) rather than a brittle exact win-count — SQLite's single-writer
+  lock makes exact counts scheduling-dependent (R-09).
+
+### Known limitations (explicit, non-blocking)
+
+- Variant-level inventory: variants carry SKU/price/weight; stock is tracked at product
+  level in v1 (variant-level balances are a hardening task).
+- Producer portal lacks a self-service registration — accounts are minted by the office
+  (one-time token), matching the sponsor-rep pattern.
+- Shipping provider is the manual console carrier (D-024 seam ready for پست/تیپاکس APIs);
+  no real PSP yet (OD-01) — the sandbox gateway simulates the PSP faithfully.
+- Payout execution records a reference + ledger entry; actual bank-file export for payout batches arrives with the finance stage.
+- Returns refund via recorded gateway reference (manual provider) — automated PSP
+  reversal hooks land with the real provider.
+- The mirror's `#shop` section remains the old localStorage simulation (frozen by D-003);
+  `/shop` is the real store. Optionally patching the homepage CTA to point at `/shop` is
+  a content decision for the owner.
+
+### Next stage
+
+**Stage 5 per the owner's next prompt.** Stage 4 code is frozen until then.
+
+---
+
 ## Stage 3 — Donors, Donations, Campaigns and Corporate Sponsorship ✅ COMPLETE
 
 **Date:** 2026-11-09 · **Per:** owner's STAGE 3 prompt (ROADMAP S4 scope minus the immutable

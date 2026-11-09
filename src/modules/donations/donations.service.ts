@@ -139,11 +139,11 @@ export async function createDonationIntent(
 
   // Idempotent replay returns the original intent untouched (API_SPEC §7)
   if (idempotencyKey) {
-    const existing = await db.paymentTransaction.findUnique({
-      where: { idempotencyKey },
+    const existing = await db.paymentTransaction.findFirst({
+      where: { idempotencyKey, subjectType: "donation" },
       include: { donation: { select: { donationNo: true, id: true, status: true } } },
     });
-    if (existing) {
+    if (existing && existing.donation) {
       return {
         donationNo: existing.donation.donationNo,
         donationId: existing.donation.id,
@@ -203,13 +203,20 @@ export async function createDonationIntent(
 }
 
 // ---------------------------------------------------------------------------
-// THE verification path — only this may mark a donation verified.
+// THE verification path — only this may mark a donation/order verified.
+// Stage 4 (D-020): the pipeline is subject-aware — `donation` (Stage 3) or
+// `order` (shop checkout). Signature → amount → idempotency → expiry, then the
+// subject-specific side effects run.
 // ---------------------------------------------------------------------------
 export interface CallbackResult {
-  donationNo: string;
-  donationId: string;
+  subjectType: "donation" | "order";
+  donationNo?: string;
+  donationId?: string;
+  orderNo?: string;
+  orderId?: string;
   status: "verified" | "failed" | "already_verified" | "already_failed";
   receiptNo?: string;
+  invoiceNo?: string;
 }
 
 export async function handlePaymentCallback(
@@ -225,7 +232,7 @@ export async function handlePaymentCallback(
 
   const tx = await db.paymentTransaction.findUnique({
     where: { authority: params.authority },
-    include: { donation: true },
+    include: { donation: true, order: true },
   });
   if (!tx) throw errors.notFound("Transaction not found");
 
@@ -239,12 +246,19 @@ export async function handlePaymentCallback(
     throw errors.business("Callback amount mismatch", "مبلغ بازگشتی از درگاه با تراکنش مطابقت ندارد.");
   }
 
+  const subjectLabel = tx.subjectType === "order" ? tx.order?.orderNo : tx.donation?.donationNo;
+
   // 3. Idempotency — duplicate callbacks are no-ops.
   if (tx.status === "success") {
-    return { donationNo: tx.donation.donationNo, donationId: tx.donation.id, status: tx.donation.status === "verified" ? "already_verified" : "verified" };
+    if (tx.subjectType === "order") {
+      return { subjectType: "order", orderNo: tx.order?.orderNo, orderId: tx.orderId ?? undefined, status: tx.order?.status !== "pending_payment" ? "already_verified" : "verified" };
+    }
+    return { subjectType: "donation", donationNo: tx.donation?.donationNo, donationId: tx.donationId ?? undefined, status: tx.donation?.status === "verified" ? "already_verified" : "verified" };
   }
   if (tx.status === "failed") {
-    return { donationNo: tx.donation.donationNo, donationId: tx.donation.id, status: "already_failed" };
+    return tx.subjectType === "order"
+      ? { subjectType: "order", orderNo: tx.order?.orderNo, orderId: tx.orderId ?? undefined, status: "already_failed" }
+      : { subjectType: "donation", donationNo: tx.donation?.donationNo, donationId: tx.donationId ?? undefined, status: "already_failed" };
   }
   if (tx.status === "expired" || tx.expiresAt < new Date()) {
     if (tx.status !== "expired") {
@@ -254,13 +268,36 @@ export async function handlePaymentCallback(
   }
 
   if (params.status === "success") {
-    const donation = await db.donation.update({
-      where: { id: tx.donationId },
-      data: { status: "verified", verifiedAt: new Date() },
-    });
     await db.paymentTransaction.update({
       where: { id: tx.id },
       data: { status: "success", referenceNo: params.referenceNo, completedAt: new Date(), verifiedAt: new Date(), callbackPayloadJson: redactCallbackPayload({ ...params, sig: signature }) },
+    });
+
+    // --- Order subject (Stage 4) ------------------------------------------
+    if (tx.subjectType === "order" && tx.orderId) {
+      const { onOrderPaymentSettled } = await import("@/modules/shop/orders.service");
+      await onOrderPaymentSettled(
+        { id: tx.id, orderId: tx.orderId, referenceNo: params.referenceNo, gateway: tx.gateway },
+        true,
+        meta,
+      );
+      const fresh = await db.order.findUnique({ where: { id: tx.orderId }, include: { invoice: true } });
+      await audit({
+        actorUserId: fresh?.userId ?? null,
+        action: "payment.verified",
+        entityType: "Order",
+        entityId: tx.orderId,
+        after: { orderNo: fresh?.orderNo, amountToman: tx.amountToman, referenceNo: params.referenceNo, gateway: tx.gateway },
+        requestId: meta.requestId,
+        ip: meta.ip,
+      });
+      return { subjectType: "order", orderNo: fresh?.orderNo, orderId: tx.orderId, status: "verified", invoiceNo: fresh?.invoice?.invoiceNo };
+    }
+
+    // --- Donation subject (Stage 3) ---------------------------------------
+    const donation = await db.donation.update({
+      where: { id: tx.donationId! },
+      data: { status: "verified", verifiedAt: new Date() },
     });
     const receipt = await issueReceipt(donation.id, null, meta);
     await autoAllocateRestricted(donation.id, meta);
@@ -284,7 +321,7 @@ export async function handlePaymentCallback(
       relatedType: "Donation",
       relatedId: donation.id,
     });
-    return { donationNo: donation.donationNo, donationId: donation.id, status: "verified", receiptNo: receipt?.receiptNo };
+    return { subjectType: "donation", donationNo: donation.donationNo, donationId: donation.id, status: "verified", receiptNo: receipt?.receiptNo };
   }
 
   // failure path
@@ -292,40 +329,61 @@ export async function handlePaymentCallback(
     where: { id: tx.id },
     data: { status: "failed", failureReason: "gateway_failed", referenceNo: params.referenceNo, completedAt: new Date(), callbackPayloadJson: redactCallbackPayload({ ...params, sig: signature }) },
   });
-  await db.donation.update({ where: { id: tx.donationId }, data: { status: "failed" } });
+
+  if (tx.subjectType === "order" && tx.orderId) {
+    const { onOrderPaymentSettled } = await import("@/modules/shop/orders.service");
+    await onOrderPaymentSettled({ id: tx.id, orderId: tx.orderId, referenceNo: params.referenceNo, gateway: tx.gateway }, false, meta);
+    const fresh = await db.order.findUnique({ where: { id: tx.orderId }, select: { orderNo: true, id: true } });
+    void subjectLabel;
+    return { subjectType: "order", orderNo: fresh?.orderNo, orderId: tx.orderId, status: "failed" };
+  }
+
+  await db.donation.update({ where: { id: tx.donationId! }, data: { status: "failed" } });
   await audit({
-    actorUserId: tx.donation.userId,
+    actorUserId: tx.donation?.userId,
     action: "payment.failed",
     entityType: "Donation",
-    entityId: tx.donationId,
+    entityId: tx.donationId!,
     success: false,
-    after: { donationNo: tx.donation.donationNo, referenceNo: params.referenceNo },
+    after: { donationNo: subjectLabel, referenceNo: params.referenceNo },
     requestId: meta.requestId,
     ip: meta.ip,
   });
   await dispatchNotification({
     kind: "donation_failed",
-    userId: tx.donation.userId,
-    donorProfileId: tx.donation.donorProfileId,
+    userId: tx.donation?.userId,
+    donorProfileId: tx.donation?.donorProfileId,
     titleFa: "پرداخت ناموفق بود",
-    bodyFa: `پرداخت برای کمک ${tx.donation.donationNo} ناموفق بود. در صورت کسر وجه، مبلغ حداکثر تا ۷۲ ساعت بازگشت داده می‌شود.`,
+    bodyFa: `پرداخت برای کمک ${subjectLabel} ناموفق بود. در صورت کسر وجه، مبلغ حداکثر تا ۷۲ ساعت بازگشت داده می‌شود.`,
     link: "/donate",
     relatedType: "Donation",
-    relatedId: tx.donationId,
+    relatedId: tx.donationId!,
   });
-  return { donationNo: tx.donation.donationNo, donationId: tx.donation.id, status: "failed" };
+  return { subjectType: "donation", donationNo: tx.donation?.donationNo, donationId: tx.donationId ?? undefined, status: "failed" };
 }
 
 /** Expire stale initiated transactions (lazy sweep on status reads). */
 export async function expireStaleTransactions(): Promise<number> {
   const stale = await db.paymentTransaction.findMany({
     where: { status: { in: ["initiated", "redirected"] }, expiresAt: { lt: new Date() } },
-    select: { id: true, donationId: true },
+    select: { id: true, donationId: true, orderId: true, subjectType: true },
     take: 200,
   });
   for (const tx of stale) {
     await db.paymentTransaction.update({ where: { id: tx.id }, data: { status: "expired", failureReason: "expired" } });
-    await db.donation.updateMany({ where: { id: tx.donationId, status: "pending" }, data: { status: "cancelled" } });
+    if (tx.subjectType === "order" && tx.orderId) {
+      const order = await db.order.findUnique({ where: { id: tx.orderId }, select: { id: true, status: true } });
+      if (order && order.status === "pending_payment") {
+        await db.$transaction(async (trx) => {
+          await trx.order.update({ where: { id: order.id }, data: { status: "cancelled", cancelledAt: new Date(), cancelReason: "payment_expired" } });
+          await trx.orderStatusHistory.create({ data: { orderId: order.id, fromStatus: "pending_payment", toStatus: "cancelled", note: "انقضای مهلت پرداخت", actorUserId: null } });
+          const { releaseReservationsInTx } = await import("@/modules/shop/inventory.service");
+          await releaseReservationsInTx(trx, order.id);
+        });
+      }
+    } else if (tx.donationId) {
+      await db.donation.updateMany({ where: { id: tx.donationId, status: "pending" }, data: { status: "cancelled" } });
+    }
   }
   return stale.length;
 }
@@ -667,21 +725,39 @@ export async function getDonationDetail(donationId: string) {
   return d;
 }
 
-/** Public donation status by authority (result page polling — server truth). */
+/** Public payment status by authority (result page polling — server truth).
+ *  Stage 4: subject-aware — donations AND shop orders. */
 export async function donationStatusByAuthority(authority: string) {
   await expireStaleTransactions();
   const tx = await db.paymentTransaction.findUnique({
     where: { authority },
-    include: { donation: { select: { donationNo: true, status: true, amountToman: true, isAnonymous: true, receipt: { select: { receiptNo: true } } } } },
+    include: {
+      donation: { select: { donationNo: true, status: true, amountToman: true, isAnonymous: true, receipt: { select: { receiptNo: true } } } },
+      order: { select: { orderNo: true, status: true, totalToman: true, invoice: { select: { invoiceNo: true } } } },
+    },
   });
   if (!tx) throw errors.notFound("Transaction not found");
+  if (tx.subjectType === "order") {
+    return {
+      authority: tx.authority,
+      amountToman: tx.amountToman,
+      txStatus: tx.status,
+      subjectType: "order" as const,
+      orderNo: tx.order?.orderNo ?? null,
+      orderStatus: tx.order?.status ?? null,
+      invoiceNo: tx.order?.invoice?.invoiceNo ?? null,
+      referenceNo: tx.referenceNo,
+      expiresAt: tx.expiresAt,
+    };
+  }
   return {
     authority: tx.authority,
     amountToman: tx.amountToman,
     txStatus: tx.status,
-    donationNo: tx.donation.donationNo,
-    donationStatus: tx.donation.status,
-    receiptNo: tx.donation.receipt?.receiptNo ?? null,
+    subjectType: "donation" as const,
+    donationNo: tx.donation?.donationNo ?? null,
+    donationStatus: tx.donation?.status ?? null,
+    receiptNo: tx.donation?.receipt?.receiptNo ?? null,
     referenceNo: tx.referenceNo,
     expiresAt: tx.expiresAt,
   };

@@ -53,6 +53,7 @@ model Person {
   documents        PersonDocument[]
   donorProfile     DonorProfile?
   sponsorReps      SponsorRepresentative[] @relation("SponsorRepPerson")
+  producers        Producer[]
 
   @@index([lastName, firstName])
   @@index([status])
@@ -518,6 +519,7 @@ model Beneficiary {
   cases                  SupportCase[]
   statusHistory          BeneficiaryStatusHistory[]
   documents              BeneficiaryDocument[]
+  enrollments            ProgramEnrollment[]
 
   @@index([status])
   @@index([householdId])
@@ -1041,9 +1043,13 @@ model Donation {
 
 // One row per gateway attempt. The callback signature is the only thing that
 // can move it to `success` (D-018) — frontend messages never do.
+// Stage 4 (D-020): generalized subject — `donation` (Stage 3) or `order`
+// (shop checkout). Exactly one of donationId/orderId is set per subjectType.
 model PaymentTransaction {
   id                  String    @id @default(cuid())
-  donationId          String
+  subjectType         String    @default("donation") // donation | order
+  donationId          String?
+  orderId             String?
   gateway             String    @default("nec_sandbox")
   authority           String    @unique // gateway token
   idempotencyKey      String    @unique
@@ -1057,9 +1063,11 @@ model PaymentTransaction {
   expiresAt           DateTime
   completedAt         DateTime?
   verifiedAt          DateTime?
-  donation            Donation  @relation(fields: [donationId], references: [id])
+  donation            Donation? @relation(fields: [donationId], references: [id])
+  order               Order?    @relation(fields: [orderId], references: [id])
 
   @@index([donationId])
+  @@index([orderId])
   @@index([status, initiatedAt])
 }
 
@@ -1204,4 +1212,826 @@ model ReconciliationBatch {
   createdAt            DateTime @default(now())
 
   @@index([gateway, periodStart])
+}
+
+// ===========================================================================
+// STAGE 4 — Empowerment programs, Production, Product catalog, Commerce,
+//           Inventory, Shipping, Producer revenue share.
+// Rules (owner STAGE 4 §5, D-021…D-024):
+//  - Producer balances are NEVER overwritten: ProducerLedgerEntry is an
+//    append-only signed ledger; statements are computed as Σ rows.
+//  - Revenue-share policies are versioned and immutable once used; every sale
+//    snapshots the policy id/version/percentages at sale time.
+//  - Inventory: StockMovement is append-only; InventoryBalance is a
+//    transactionally-maintained aggregate; negative stock is impossible
+//    unless inventory.allow_negative_stock is explicitly true.
+// ===========================================================================
+
+// --------------------------- Empowerment (§1–2) ----------------------------
+
+// Skill & economic-independence program. Categories come from the
+// program_category lookup (vocational_training, handicrafts, home_production,
+// employment, entrepreneurship, equipment_support, business_development).
+model EmpowermentProgram {
+  id                  String              @id @default(cuid())
+  programNo           String              @unique // PRG-1405-###
+  titleFa             String
+  descriptionFa       String
+  category            String // lookup: program_category
+  objectives          String? // free text (multiple lines)
+  targetAudience      String?
+  eligibilityCriteria String?
+  startDate           DateTime
+  endDate             DateTime
+  capacity            Int
+  budgetToman         Int                 @default(0)
+  status              String              @default("draft")
+  // draft | active | paused | completed | cancelled | archived
+  ownerUserId         String
+  completedAt         DateTime?
+  cancelReason        String?
+  createdById         String?
+  version             Int                 @default(1)
+  deletedAt           DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  trainers            ProgramTrainer[]
+  documents           ProgramDocument[]
+  enrollments         ProgramEnrollment[]
+
+  @@index([status, startDate])
+  @@index([category])
+}
+
+model ProgramTrainer {
+  id        String             @id @default(cuid())
+  programId String
+  nameFa    String
+  fieldFa   String? // حوزه تخصصی
+  userId    String? // optional link to an office account
+  note      String?
+  createdAt DateTime           @default(now())
+  program   EmpowermentProgram @relation(fields: [programId], references: [id])
+
+  @@index([programId])
+}
+
+model ProgramDocument {
+  id           String             @id @default(cuid())
+  programId    String
+  kind         String // curriculum | report | consent | certificate_template | other
+  storagePath  String // private storage key — never a public URL
+  mimeType     String
+  sizeBytes    Int
+  checksum     String
+  uploadedById String?
+  deletedAt    DateTime?
+  createdAt    DateTime           @default(now())
+  program      EmpowermentProgram @relation(fields: [programId], references: [id])
+
+  @@index([programId])
+}
+
+// Enrollment of a beneficiary (همراه نور) in a program.
+model ProgramEnrollment {
+  id                    String                  @id @default(cuid())
+  enrollmentNo          String                  @unique // ENR-1405-####
+  programId             String
+  beneficiaryId         String
+  status                String                  @default("enrolled")
+  // enrolled | active | completed | dropped | expelled
+  progressPercent       Int                     @default(0) // 0..100
+  employmentOutcome     String? // none | referred | interviewed | employed | self_employed
+  employmentNotes       String?
+  productionCapability  String? // what they can produce after the program
+  notes                 String?
+  enrolledById          String?
+  completedAt           DateTime?
+  droppedReason         String?
+  certificateNo         String?                 @unique // CRT-1405-####
+  certificateIssuedAt   DateTime?
+  certificateIssuedById String?
+  version               Int                     @default(1)
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  program               EmpowermentProgram      @relation(fields: [programId], references: [id])
+  beneficiary           Beneficiary             @relation(fields: [beneficiaryId], references: [id])
+  attendance            EnrollmentAttendance[]
+  skills                ParticipantSkill[]
+  assessments           ParticipantAssessment[]
+  followUps             ParticipantFollowUp[]
+
+  @@unique([programId, beneficiaryId])
+  @@index([beneficiaryId])
+  @@index([status])
+}
+
+model EnrollmentAttendance {
+  id           String            @id @default(cuid())
+  enrollmentId String
+  sessionOn    DateTime
+  status       String // present | absent | excused | late
+  note         String?
+  recordedById String?
+  createdAt    DateTime          @default(now())
+  enrollment   ProgramEnrollment @relation(fields: [enrollmentId], references: [id])
+
+  @@unique([enrollmentId, sessionOn])
+}
+
+model ParticipantSkill {
+  id           String            @id @default(cuid())
+  enrollmentId String
+  skill        String
+  level        String            @default("basic") // basic | intermediate | advanced
+  acquiredAt   DateTime          @default(now())
+  createdAt    DateTime          @default(now())
+  enrollment   ProgramEnrollment @relation(fields: [enrollmentId], references: [id])
+
+  @@index([enrollmentId])
+}
+
+model ParticipantAssessment {
+  id           String            @id @default(cuid())
+  enrollmentId String
+  kind         String // entry | midterm | final | practical
+  title        String
+  score        Int?
+  maxScore     Int?
+  result       String            @default("pending") // pending | pass | fail
+  notes        String?
+  assessedById String?
+  assessedAt   DateTime          @default(now())
+  createdAt    DateTime          @default(now())
+  enrollment   ProgramEnrollment @relation(fields: [enrollmentId], references: [id])
+
+  @@index([enrollmentId])
+}
+
+model ParticipantFollowUp {
+  id           String            @id @default(cuid())
+  enrollmentId String
+  dueOn        DateTime
+  note         String
+  status       String            @default("open") // open | done
+  outcome      String?
+  doneAt       DateTime?
+  doneById     String?
+  createdAt    DateTime          @default(now())
+  enrollment   ProgramEnrollment @relation(fields: [enrollmentId], references: [id])
+
+  @@index([enrollmentId, status])
+}
+
+// --------------------------- Production (§3) -------------------------------
+
+model ProductionWorkshop {
+  id               String     @id @default(cuid())
+  workshopNo       String     @unique // WSH-####
+  nameFa           String
+  location         String?
+  supervisorUserId String?
+  capacity         Int?
+  status           String     @default("active") // active | inactive
+  notes            String?
+  createdById      String?
+  deletedAt        DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  producers        Producer[]
+
+  @@index([status])
+}
+
+// A production order for a product: planning, materials, tasks, QC, costs.
+model WorkOrder {
+  id                String              @id @default(cuid())
+  workOrderNo       String              @unique // WO-1405-####
+  titleFa           String
+  productId         String?
+  workshopId        String?
+  targetQty         Int
+  producedQty       Int                 @default(0)
+  dueOn             DateTime?
+  priority          String              @default("normal") // low | normal | high | urgent
+  status            String              @default("planned")
+  // planned | released | in_progress | quality_hold | completed | cancelled
+  materialCostToman Int                 @default(0)
+  otherCostToman    Int                 @default(0)
+  notes             String?
+  responsibleUserId String?
+  createdById       String?
+  version           Int                 @default(1)
+  deletedAt         DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  tasks             ProductionTask[]
+  inspections       QualityInspection[]
+  products          Product[]
+
+  @@index([status, dueOn])
+  @@index([workshopId])
+}
+
+// A unit of work assigned to one producer (همراه تولیدگر).
+model ProductionTask {
+  id              String    @id @default(cuid())
+  taskNo          String    @unique // PTK-1405-####
+  workOrderId     String
+  productId       String?
+  producerId      String
+  quantity        Int
+  completedQty    Int       @default(0)
+  instructions    String?
+  dueOn           DateTime?
+  status          String    @default("assigned")
+  // assigned | in_progress | submitted | approved | rejected | cancelled
+  progressPercent Int       @default(0)
+  startedAt       DateTime?
+  submittedAt     DateTime?
+  completedAt     DateTime?
+  reviewedAt      DateTime?
+  reviewedById    String?
+  reviewNote      String?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  workOrder       WorkOrder @relation(fields: [workOrderId], references: [id])
+  producer        Producer  @relation(fields: [producerId], references: [id])
+
+  @@index([producerId, status])
+  @@index([workOrderId])
+  @@index([status])
+}
+
+model QualityInspection {
+  id              String     @id @default(cuid())
+  workOrderId     String?
+  taskId          String?
+  inspectorUserId String
+  result          String // pass | fail | rework
+  passedQty       Int        @default(0)
+  rejectedQty     Int        @default(0)
+  findings        String?
+  inspectedAt     DateTime   @default(now())
+  createdAt       DateTime   @default(now())
+  workOrder       WorkOrder? @relation(fields: [workOrderId], references: [id])
+
+  @@index([workOrderId])
+  @@index([taskId])
+}
+
+// --------------------------- Catalog (§4) ----------------------------------
+
+model ProductCategory {
+  id          String    @id @default(cuid())
+  nameFa      String
+  slug        String    @unique
+  description String?
+  sortOrder   Int       @default(0)
+  isActive    Boolean   @default(true)
+  createdById String?
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  products    Product[]
+
+  @@index([isActive, sortOrder])
+}
+
+// Physical / handmade / made-to-order / limited-stock product.
+model Product {
+  id                  String                   @id @default(cuid())
+  productNo           String                   @unique // PRD-1405-#####
+  nameFa              String
+  slug                String                   @unique
+  sku                 String                   @unique
+  descriptionFa       String?
+  storyFa             String? // the maker story shown on the shop page
+  categoryId          String
+  kind                String                   @default("physical")
+  // physical | handmade | made_to_order | limited_stock
+  producerId          String?
+  workOrderId         String?
+  priceToman          Int
+  compareAtPriceToman Int?
+  costToman           Int                      @default(0)
+  weightGrams         Int?
+  dimensionsJson      String? // {lengthCm,widthCm,heightCm}
+  shippingNotes       String?
+  specsJson           String? // [{key,value}]
+  imagesJson          String? // ["/uploads/products/..."]
+  variantsJson        String? // [{name, sku, priceDeltaToman, weightGrams?}]
+  bulkPricingJson     String? // [{minQty, unitPriceToman}]
+  status              String                   @default("draft") // draft | published | archived
+  publishedAt         DateTime?
+  publishedById       String?
+  trackInventory      Boolean                  @default(true) // made_to_order => false
+  leadTimeDays        Int? // made_to_order production lead time
+  createdById         String?
+  updatedById         String?
+  version             Int                      @default(1)
+  deletedAt           DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+  category            ProductCategory          @relation(fields: [categoryId], references: [id])
+  producer            Producer?                @relation(fields: [producerId], references: [id])
+  workOrder           WorkOrder?               @relation(fields: [workOrderId], references: [id])
+  variants            ProductVariant[]
+  orderItems          OrderItem[]
+  bundleComponents    ProductBundleComponent[] @relation("BundleParent")
+  partOfBundles       ProductBundleComponent[] @relation("BundleComponent")
+  entitlements        ProducerEntitlement[]
+
+  @@index([status, categoryId])
+  @@index([producerId])
+}
+
+// Concrete sellable variant (own SKU). Inventory links via variantId.
+model ProductVariant {
+  id              String      @id @default(cuid())
+  productId       String
+  sku             String      @unique
+  nameFa          String // attribute label, e.g. «رنگ: فیروزه‌ای»
+  priceDeltaToman Int         @default(0)
+  weightGrams     Int?
+  isActive        Boolean     @default(true)
+  deletedAt       DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  product         Product     @relation(fields: [productId], references: [id])
+  orderItems      OrderItem[]
+
+  @@index([productId])
+}
+
+// Product bundle = container product composed of component products.
+model ProductBundleComponent {
+  id                 String  @id @default(cuid())
+  bundleProductId    String
+  componentProductId String
+  quantity           Int     @default(1)
+  bundle             Product @relation("BundleParent", fields: [bundleProductId], references: [id])
+  component          Product @relation("BundleComponent", fields: [componentProductId], references: [id])
+
+  @@unique([bundleProductId, componentProductId])
+}
+
+// --------------------------- Producers (§5, §11) ---------------------------
+
+// Producer persona over a registry Person (usually a supported beneficiary).
+// Portal access is scoped: UserRole(PRODUCER, scopeType="producer",
+// scopeId=producer.id) — mirrors the sponsor-representative pattern.
+model Producer {
+  id              String                @id @default(cuid())
+  producerNo      String                @unique // PRC-####
+  personId        String
+  beneficiaryId   String?
+  workshopId      String?
+  userId          String?               @unique // portal account (when portalEnabled)
+  skills          String?
+  bio             String?
+  contractNotes   String?
+  status          String                @default("active") // active | inactive | suspended
+  portalEnabled   Boolean               @default(false)
+  portalInvitedAt DateTime?
+  joinedAt        DateTime?
+  createdById     String?
+  deletedAt       DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  person          Person                @relation(fields: [personId], references: [id])
+  workshop        ProductionWorkshop?   @relation(fields: [workshopId], references: [id])
+  products        Product[]
+  tasks           ProductionTask[]
+  entitlements    ProducerEntitlement[]
+  ledgerEntries   ProducerLedgerEntry[]
+  payouts         ProducerPayout[]
+
+  @@index([status])
+  @@index([personId])
+}
+
+// ---------------------- Revenue share (§5, D-021/D-022) --------------------
+
+// Versioned revenue-sharing policy. Editing creates a NEW version row and
+// deactivates the old one — used versions are immutable snapshots.
+model RevenueSharePolicy {
+  id           String                @id @default(cuid())
+  policyNo     String                @unique // RSP-####
+  nameFa       String
+  scopeType    String                @default("global") // global | category | product | producer
+  categoryId   String?
+  productId    String?
+  producerId   String?
+  calcBasis    String                @default("selling_price") // selling_price (v1)
+  linesJson    String // [{key,labelFa,percent}] — producer/foundation/production_expense/other
+  version      Int                   @default(1)
+  isActive     Boolean               @default(true)
+  note         String?
+  createdById  String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  entitlements ProducerEntitlement[]
+
+  @@index([scopeType, isActive])
+}
+
+// One row per sold order line: producer's share with the applied policy
+// snapshot. Status: pending → approved → payable → paid (or reversed).
+model ProducerEntitlement {
+  id                  String                     @id @default(cuid())
+  producerId          String
+  orderId             String
+  orderItemId         String
+  productId           String
+  quantity            Int
+  basisAmountToman    Int // line total the percentage was applied to
+  percentSnapshotJson String // full policy lines snapshot
+  policyId            String
+  policyVersion       Int
+  amountToman         Int
+  status              String                     @default("pending")
+  // pending | approved | payable | paid | reversed | adjusted
+  reversedAmountToman Int                        @default(0)
+  createdAt           DateTime                   @default(now())
+  updatedAt           DateTime                   @updatedAt
+  producer            Producer                   @relation(fields: [producerId], references: [id])
+  policy              RevenueSharePolicy         @relation(fields: [policyId], references: [id])
+  product             Product                    @relation(fields: [productId], references: [id])
+  order               Order                      @relation(fields: [orderId], references: [id])
+  events              ProducerEntitlementEvent[]
+  ledgerEntries       ProducerLedgerEntry[]
+
+  @@unique([orderItemId])
+  @@index([producerId, status])
+  @@index([orderId])
+}
+
+// Append-only state history (transitions are never mutated).
+model ProducerEntitlementEvent {
+  id            String              @id @default(cuid())
+  entitlementId String
+  fromStatus    String?
+  toStatus      String
+  note          String?
+  actorUserId   String?
+  createdAt     DateTime            @default(now())
+  entitlement   ProducerEntitlement @relation(fields: [entitlementId], references: [id])
+
+  @@index([entitlementId])
+}
+
+// IMMUTABLE producer money ledger (D-022): positive = credited to producer,
+// negative = debited. Balances = Σ rows per entryType. Never updated/deleted.
+model ProducerLedgerEntry {
+  id            String               @id @default(cuid())
+  producerId    String
+  entryType     String // earning | payout | adjustment | reversal
+  amountToman   Int // signed
+  entitlementId String?
+  payoutId      String?
+  description   String?
+  refType       String?
+  refId         String?
+  actorUserId   String?
+  createdAt     DateTime             @default(now())
+  producer      Producer             @relation(fields: [producerId], references: [id])
+  entitlement   ProducerEntitlement? @relation(fields: [entitlementId], references: [id])
+
+  @@index([producerId, entryType])
+  @@index([entitlementId])
+}
+
+// Payout batch: create (finance) → approve (SoD) → pay (marks entitlements paid).
+model ProducerPayout {
+  id                 String    @id @default(cuid())
+  payoutNo           String    @unique // PYT-1405-####
+  producerId         String
+  amountToman        Int
+  status             String    @default("pending_approval")
+  // pending_approval | approved | paid | cancelled
+  method             String    @default("bank_transfer") // bank_transfer | cash | other
+  entitlementIdsJson String // snapshot of included entitlement ids
+  reference          String?
+  note               String?
+  requestedById      String
+  approvedById       String?
+  approvedAt         DateTime?
+  paidById           String?
+  paidAt             DateTime?
+  cancelledReason    String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  producer           Producer  @relation(fields: [producerId], references: [id])
+
+  @@index([producerId, status])
+}
+
+// --------------------------- Commerce (§6–7) -------------------------------
+
+// 12-state lifecycle: pending_payment → paid → processing → preparing →
+// ready_to_ship → shipped → delivered → completed; cancelled / return_requested
+// / returned / refunded branches (ORDER_WORKFLOW in orders.service.ts).
+model Order {
+  id                String                @id @default(cuid())
+  orderNo           String                @unique // SO-1405-#####
+  userId            String? // portal account (guest checkout allowed)
+  personId          String? // registry person resolved/created at checkout
+  status            String                @default("pending_payment")
+  contactName       String
+  contactPhone      String
+  province          String
+  city              String
+  postalCode        String?
+  addressLine       String
+  shippingMethodId  String
+  shippingCostToman Int                   @default(0)
+  itemsTotalToman   Int
+  totalToman        Int
+  channel           String                @default("public_site") // public_site | office
+  customerNote      String?
+  internalNote      String?
+  paidAt            DateTime?
+  completedAt       DateTime?
+  cancelledAt       DateTime?
+  cancelReason      String?
+  createdById       String?
+  version           Int                   @default(1)
+  deletedAt         DateTime?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  items             OrderItem[]
+  history           OrderStatusHistory[]
+  invoice           OrderInvoice?
+  shipments         Shipment[]
+  returns           ReturnRequest[]
+  transactions      PaymentTransaction[]
+  entitlements      ProducerEntitlement[]
+
+  @@index([status, createdAt])
+  @@index([userId])
+  @@index([contactPhone])
+}
+
+model OrderItem {
+  id             String          @id @default(cuid())
+  orderId        String
+  productId      String?
+  variantId      String?
+  nameSnapshot   String
+  skuSnapshot    String
+  unitPriceToman Int
+  quantity       Int
+  lineTotalToman Int
+  producerId     String?
+  fulfillStatus  String          @default("pending")
+  // pending | processing | shipped | delivered | cancelled | returned
+  returnedQty    Int             @default(0)
+  createdAt      DateTime        @default(now())
+  order          Order           @relation(fields: [orderId], references: [id])
+  product        Product?        @relation(fields: [productId], references: [id])
+  variant        ProductVariant? @relation(fields: [variantId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model OrderStatusHistory {
+  id          String   @id @default(cuid())
+  orderId     String
+  fromStatus  String?
+  toStatus    String
+  note        String?
+  actorUserId String? // null = system (payment callback, sweeps)
+  createdAt   DateTime @default(now())
+  order       Order    @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+}
+
+model OrderInvoice {
+  id         String   @id @default(cuid())
+  invoiceNo  String   @unique // INV-1405-#####
+  orderId    String   @unique
+  totalToman Int
+  issuedAt   DateTime @default(now())
+  issuedById String?
+  order      Order    @relation(fields: [orderId], references: [id])
+
+  @@index([issuedAt])
+}
+
+model ReturnRequest {
+  id                String    @id @default(cuid())
+  returnNo          String    @unique // RET-1405-####
+  orderId           String
+  reason            String
+  status            String    @default("requested")
+  // requested | approved | rejected | received | refunded | cancelled
+  linesJson         String // [{orderItemId, qty}]
+  refundAmountToman Int       @default(0)
+  gatewayReference  String?
+  requestedByUserId String?
+  handledById       String?
+  approvedAt        DateTime?
+  rejectedReason    String?
+  receivedAt        DateTime?
+  refundedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  order             Order     @relation(fields: [orderId], references: [id])
+
+  @@index([orderId, status])
+  @@index([status])
+}
+
+// --------------------------- Shipping (§9) ---------------------------------
+
+model ShippingMethod {
+  id             String     @id @default(cuid())
+  code           String     @unique
+  nameFa         String
+  provider       String     @default("manual") // manual | post | tipax | other (D-024 abstraction)
+  baseCostToman  Int
+  perKgCostToman Int        @default(0)
+  freeOverToman  Int? // free shipping threshold
+  isActive       Boolean    @default(true)
+  notes          String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  shipments      Shipment[]
+}
+
+model Shipment {
+  id             String          @id @default(cuid())
+  shipmentNo     String          @unique // SHP-1405-####
+  orderId        String
+  methodId       String
+  trackingNumber String?
+  carrierCode    String?
+  status         String          @default("created")
+  // created | label_printed | in_transit | delivered | failed | returned
+  shippedAt      DateTime?
+  deliveredAt    DateTime?
+  labelDataJson  String?
+  notes          String?
+  createdById    String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  order          Order           @relation(fields: [orderId], references: [id])
+  method         ShippingMethod  @relation(fields: [methodId], references: [id])
+  events         ShipmentEvent[]
+
+  @@index([orderId])
+  @@index([status])
+}
+
+model ShipmentEvent {
+  id          String   @id @default(cuid())
+  shipmentId  String
+  status      String
+  note        String?
+  actorUserId String?
+  createdAt   DateTime @default(now())
+  shipment    Shipment @relation(fields: [shipmentId], references: [id])
+
+  @@index([shipmentId])
+}
+
+// --------------------------- Inventory (§8, D-023) -------------------------
+
+model Warehouse {
+  id               String             @id @default(cuid())
+  code             String             @unique
+  nameFa           String
+  location         String?
+  isActive         Boolean            @default(true)
+  createdById      String?
+  deletedAt        DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  storageLocations StorageLocation[]
+  balances         InventoryBalance[]
+
+  @@index([isActive])
+}
+
+model StorageLocation {
+  id          String    @id @default(cuid())
+  warehouseId String
+  code        String
+  note        String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+
+  @@unique([warehouseId, code])
+}
+
+// Stockable good — raw material or finished product/variant stock.
+model InventoryItem {
+  id            String             @id @default(cuid())
+  sku           String             @unique
+  nameFa        String
+  kind          String // raw_material | finished_good
+  unit          String             @default("عدد")
+  unitCostToman Int                @default(0) // moving average cost
+  reorderPoint  Int                @default(0)
+  isActive      Boolean            @default(true)
+  productId     String?
+  variantId     String?
+  notes         String?
+  createdById   String?
+  deletedAt     DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  balances      InventoryBalance[]
+
+  @@index([kind, isActive])
+}
+
+// Transactionally-maintained aggregate — every change writes a StockMovement
+// row in the same transaction and keeps this row consistent (D-023).
+model InventoryBalance {
+  id          String        @id @default(cuid())
+  itemId      String
+  warehouseId String
+  qtyOnHand   Int           @default(0)
+  qtyReserved Int           @default(0)
+  updatedAt   DateTime      @updatedAt
+  item        InventoryItem @relation(fields: [itemId], references: [id])
+  warehouse   Warehouse     @relation(fields: [warehouseId], references: [id])
+
+  @@unique([itemId, warehouseId])
+}
+
+// Append-only stock ledger. qty is signed (+ in / − out).
+model StockMovement {
+  id            String   @id @default(cuid())
+  itemId        String
+  warehouseId   String
+  movementType  String
+  // receipt | issue | transfer_in | transfer_out | adjustment | sale |
+  // sale_return | production_consumption | production_output
+  qty           Int // signed
+  balanceAfter  Int
+  unitCostToman Int?
+  refType       String? // StockOperation | Order | Shipment | ProductionTask | ReturnRequest
+  refId         String?
+  note          String?
+  actorUserId   String?
+  createdAt     DateTime @default(now())
+
+  @@index([itemId, createdAt])
+  @@index([warehouseId, createdAt])
+  @@index([movementType])
+}
+
+// Documented stock operation (receipt/issue/transfer/adjustment) that fans out
+// into StockMovement rows.
+model StockOperation {
+  id                String               @id @default(cuid())
+  opNo              String               @unique // STO-1405-#####
+  type              String // receipt | issue | transfer | adjustment
+  warehouseId       String
+  targetWarehouseId String?
+  status            String               @default("completed") // completed | cancelled
+  note              String?
+  actorUserId       String
+  createdAt         DateTime             @default(now())
+  lines             StockOperationLine[]
+
+  @@index([type, createdAt])
+  @@index([warehouseId])
+}
+
+model StockOperationLine {
+  id            String         @id @default(cuid())
+  operationId   String
+  itemId        String
+  quantity      Int // always positive; direction from operation type
+  unitCostToman Int?
+  locationId    String?
+  operation     StockOperation @relation(fields: [operationId], references: [id])
+
+  @@index([operationId])
+  @@index([itemId])
+}
+
+// Soft reservation created at checkout (payment window) — protects against
+// overselling; consumed on fulfillment, released on cancel/expiry.
+model StockReservation {
+  id          String    @id @default(cuid())
+  orderId     String
+  itemId      String
+  warehouseId String
+  quantity    Int
+  status      String    @default("active") // active | consumed | released
+  expiresAt   DateTime
+  resolvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([orderId])
+  @@index([status, expiresAt])
 }

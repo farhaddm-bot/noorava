@@ -16,8 +16,14 @@ export default async function AccountLayout({ children }: { children: React.Reac
               <Link href="/account" className="text-muted-foreground hover:text-primary">
                 نمای کلی
               </Link>
+              <Link href="/account/orders" className="text-muted-foreground hover:text-primary">
+                سفارش‌های من
+              </Link>
               <Link href="/account/beneficiary" className="text-muted-foreground hover:text-primary">
                 همراه نور
+              </Link>
+              <Link href="/account/producer" className="text-muted-foreground hover:text-primary">
+                پرتال تولیدگر
               </Link>
               <Link href="/account/profile" className="text-muted-foreground hover:text-primary">
                 پروفایل

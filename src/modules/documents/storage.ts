@@ -96,37 +96,45 @@ export async function readPrivateDocument(storagePath: string): Promise<Buffer> 
 }
 
 // ---------------------------------------------------------------------------
-// Public campaign cover images (Stage 3) — app-owned public bucket, same
-// magic-byte sniffing as private documents; never under the mirror's asset
-// families (/images, /custom) so the mirror stays untouched.
+// Public images (Stage 3 covers + Stage 4 product images) — app-owned public
+// bucket, same magic-byte sniffing as private documents; never under the
+// mirror's asset families (/images, /custom) so the mirror stays untouched.
 // ---------------------------------------------------------------------------
-const PUBLIC_COVER_ROOT = join(process.cwd(), "public", "uploads", "covers");
-const COVER_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+const PUBLIC_IMAGE_ROOTS = {
+  covers: join(process.cwd(), "public", "uploads", "covers"),
+  products: join(process.cwd(), "public", "uploads", "products"),
+} as const;
+export type PublicImageRoot = keyof typeof PUBLIC_IMAGE_ROOTS;
+const IMAGE_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
 
-export async function savePublicCover(file: File): Promise<{ storagePath: string; mimeType: string; sizeBytes: number }> {
+export async function savePublicImage(file: File, root: PublicImageRoot = "covers"): Promise<{ storagePath: string; mimeType: string; sizeBytes: number }> {
   if (file.size <= 0) throw new DocumentValidationError("Empty file", "فایل خالی است.");
-  if (file.size > COVER_MAX_BYTES) {
-    throw new DocumentValidationError(`Cover exceeds ${COVER_MAX_BYTES} bytes`, "حجم تصویر بیش از حد مجاز (۲ مگابایت) است.");
+  if (file.size > IMAGE_MAX_BYTES) {
+    throw new DocumentValidationError(`Image exceeds ${IMAGE_MAX_BYTES} bytes`, "حجم تصویر بیش از حد مجاز (۲ مگابایت) است.");
   }
   const buf = Buffer.from(await file.arrayBuffer());
   const mime = sniffMime(buf);
   if (!mime || !mime.startsWith("image/")) {
-    throw new DocumentValidationError("Cover must be an image", "تصویر جلد باید JPG/PNG/WEBP باشد.");
+    throw new DocumentValidationError("Image must be JPG/PNG/WEBP", "تصویر باید JPG/PNG/WEBP باشد.");
   }
   const ext = mime === "image/jpeg" ? "jpg" : mime === "image/png" ? "png" : "webp";
   const key = `${new Date().getUTCFullYear()}/${randomUUID()}.${ext}`;
-  const abs = join(PUBLIC_COVER_ROOT, key);
+  const abs = join(PUBLIC_IMAGE_ROOTS[root], key);
   await mkdir(dirname(abs), { recursive: true });
   await writeFile(abs, buf);
-  return { storagePath: `/uploads/covers/${key}`, mimeType: mime, sizeBytes: buf.length };
+  return { storagePath: `/uploads/${root}/${key}`, mimeType: mime, sizeBytes: buf.length };
 }
 
-export async function readPublicCover(storagePath: string): Promise<Buffer> {
-  const rel = storagePath.replace("/uploads/covers/", "");
+export async function readPublicImage(storagePath: string, root: PublicImageRoot = "covers"): Promise<Buffer> {
+  const rel = storagePath.replace(`/uploads/${root}/`, "");
   if (rel.includes("..") || rel.startsWith("/")) {
-    throw new DocumentValidationError("Invalid cover path", "مسیر تصویر نامعتبر است.");
+    throw new DocumentValidationError("Invalid image path", "مسیر تصویر نامعتبر است.");
   }
-  const abs = join(PUBLIC_COVER_ROOT, rel);
+  const abs = join(PUBLIC_IMAGE_ROOTS[root], rel);
   await stat(abs);
   return readFile(abs);
 }
+
+/** Back-compat aliases (Stage 3 campaign covers). */
+export const savePublicCover = (file: File) => savePublicImage(file, "covers");
+export const readPublicCover = (storagePath: string) => readPublicImage(storagePath, "covers");

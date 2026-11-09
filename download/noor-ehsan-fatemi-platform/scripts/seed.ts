@@ -156,6 +156,16 @@ const PERMISSIONS: Array<[string, string, string]> = [
   ["recurring.view", "donation", "View recurring donation plans and their charge history"],
   ["recurring.manage", "donation", "Manage recurring plans: pause/resume/cancel/run charges"],
   ["sponsorship.document.manage", "sponsorship", "Upload/manage corporate sponsor documents (private storage)"],
+  // Empowerment, commerce & revenue share (Stage 4 additions)
+  ["certificate.issue", "program", "Issue program completion certificates"],
+  ["revenue_policy.view", "finance", "View producer revenue-share policies"],
+  ["revenue_policy.manage", "finance", "Create new revenue-share policy versions"],
+  ["producer.entitlement.approve", "finance", "Approve producer earnings (pending → approved/payable)"],
+  ["producer.payout.create", "finance", "Create producer payout batches (SoD: not approver)"],
+  ["producer.payout.approve", "finance", "Approve/pay producer payout batches (SoD: not creator)"],
+  ["store.dashboard.view", "order", "View the store management dashboard"],
+  ["producer.own.view", "public", "Producer portal: view own tasks, products, earnings"],
+  ["producer.own.task.manage", "public", "Producer portal: update progress and submit own tasks"],
   // Public portal capabilities (public family)
   ["account.own.view", "public", "Use own account area"],
   ["donation.own.view", "public", "View own donations and receipts"],
@@ -188,6 +198,7 @@ const INTERNAL_ROLES: Array<{
       "report.view", "org.view", "employee.view", "content.view", "contactmessage.view",
       "helprequest.view", "payment.gateway.manage", "datarequest.manage",
       "donor.view", "recurring.view",
+      "revenue_policy.view", "store.dashboard.view",
     ]),
   },
   {
@@ -207,6 +218,8 @@ const INTERNAL_ROLES: Array<{
       "org.view", "department.manage", "employee.view", "content.view", "content.publish",
       "contactmessage.view", "helprequest.view", "session.revoke",
       "donor.view", "donation.refund.approve", "recurring.view", "sponsorship.document.manage",
+      "producer.entitlement.approve", "producer.payout.approve", "revenue_policy.manage", "revenue_policy.view",
+      "store.dashboard.view", "certificate.issue",
     ]),
   },
   {
@@ -221,6 +234,7 @@ const INTERNAL_ROLES: Array<{
       "donation.view", "campaign.view", "program.view", "program.manage", "enrollment.manage",
       "outcome.record", "order.view", "shipment.view", "contactmessage.view", "content.view",
       "org.view", "employee.view", "expense.create", "finance.report.view", "report.view",
+      "certificate.issue",
     ]),
   },
   {
@@ -235,6 +249,7 @@ const INTERNAL_ROLES: Array<{
       "org.view", "employee.view", "product.view",
       "donor.view", "donor.update", "donor.segment.manage", "donation.refund.propose",
       "donation.refund.approve", "recurring.view", "recurring.manage", "sponsorship.document.manage",
+      "producer.entitlement.approve", "producer.payout.create", "revenue_policy.view",
     ]),
   },
   {
@@ -259,6 +274,7 @@ const INTERNAL_ROLES: Array<{
       "assistance.approve", "helprequest.view", "helprequest.manage", "donation.view",
       "program.view", "program.manage", "enrollment.manage", "outcome.record", "report.view",
       "org.view", "employee.view", "contactmessage.view", "content.view", "campaign.view",
+      "certificate.issue",
     ]),
   },
   {
@@ -279,7 +295,8 @@ const INTERNAL_ROLES: Array<{
       "person.view",
       "program.view", "program.manage", "enrollment.manage", "outcome.record", "producer.view",
       "producer.manage", "beneficiary.view", "product.view", "report.view", "org.view",
-      "campaign.view",
+      "campaign.view", "production.view", "production.manage", "certificate.issue",
+      "inventory.view",
     ]),
   },
   {
@@ -290,6 +307,7 @@ const INTERNAL_ROLES: Array<{
       "producer.view", "producer.manage", "inventory.view", "inventory.issue", "inventory.adjust",
       "stocktake.run", "production.view", "production.manage", "order.view", "order.manage",
       "order.cancel", "shipment.view", "shipment.manage", "return.manage", "report.view",
+      "store.dashboard.view", "revenue_policy.view",
     ]),
   },
   {
@@ -298,6 +316,7 @@ const INTERNAL_ROLES: Array<{
     permissions: ALL([
       "product.view", "product.create", "product.update", "product.archive", "category.manage",
       "producer.view", "producer.manage", "inventory.view", "order.view", "report.view",
+      "revenue_policy.view", "revenue_policy.manage",
     ]),
   },
   {
@@ -354,6 +373,7 @@ const INTERNAL_ROLES: Array<{
       "production.view", "inventory.view", "order.view", "shipment.view", "ledger.view",
       "finance.report.view", "org.view", "employee.view", "content.view", "helprequest.view",
       "contactmessage.view", "donor.view", "recurring.view",
+      "revenue_policy.view", "store.dashboard.view",
     ]),
   },
   {
@@ -369,6 +389,7 @@ const PUBLIC_ROLES: Array<{ code: string; nameFa: string; descriptionFa: string;
   { code: "BENEFICIARY", nameFa: "همراه نور", descriptionFa: "حساب خودخدمتی همراه نور", permissions: ["account.own.view", "case.own.view", "helprequest.own.view"] },
   { code: "CORPORATE_SPONSOR", nameFa: "حامی سازمانی", descriptionFa: "حساب سازمان حامی", permissions: ["account.own.view", "sponsorship.own.view"] },
   { code: "CORPORATE_REPRESENTATIVE", nameFa: "نماینده حامی سازمانی", descriptionFa: "نماینده شخصِ سازمان حامی", permissions: ["account.own.view", "sponsorship.own.view"] },
+  { code: "PRODUCER", nameFa: "تولیدگر همراه", descriptionFa: "پرتال تولیدگر — فقط سوابق خودش", permissions: ["account.own.view", "producer.own.view", "producer.own.task.manage", "order.own.view"] },
 ];
 
 const DEPARTMENTS: Array<[string, string]> = [
@@ -482,6 +503,8 @@ async function main() {
     { email: "auditor@noorehsan.local", password: "NecAudit!2026x", nameFa: "حسین توکلی", role: "AUDITOR", dept: "IT", empNo: "EMP-0006" },
     { email: "worker@noorehsan.local", password: "NecWorker!2026x", nameFa: "زهرا نوری", role: "SOCIAL_WORKER", dept: "WELFARE", empNo: "EMP-0007" },
     { email: "comm@noorehsan.local", password: "NecComm!2026x", nameFa: "نگار سلیمی", role: "COMMUNICATION_MANAGER", dept: "PR", empNo: "EMP-0008" },
+    { email: "inventory@noorehsan.local", password: "NecInv!2026x", nameFa: "کریم صادری", role: "INVENTORY_MANAGER", dept: "INVENTORY", empNo: "EMP-0009" },
+    { email: "empower@noorehsan.local", password: "NecEmpower!2026x", nameFa: "هانیه توحیدی", role: "EMPOWERMENT_MANAGER", dept: "EMPOWERMENT", empNo: "EMP-0010" },
   ];
   for (const member of demoTeam) {
     const exists = await db.user.findUnique({ where: { email: member.email } });
@@ -591,6 +614,20 @@ async function main() {
     ["sponsor_document_kind", "report", "گزارش پیشرفت", 3],
     ["sponsor_document_kind", "receipt", "رسید پرداخت", 4],
     ["sponsor_document_kind", "other", "سایر", 5],
+    // Stage 4 — empowerment & commerce vocabularies
+    ["program_category", "vocational_training", "آموزش حرفه‌ای", 1],
+    ["program_category", "handicrafts", "صنایع دستی", 2],
+    ["program_category", "home_production", "تولید خانگی", 3],
+    ["program_category", "employment", "اشتغال", 4],
+    ["program_category", "entrepreneurship", "کارآفرینی", 5],
+    ["program_category", "equipment_support", "حمایت تجهیزی", 6],
+    ["program_category", "business_development", "توسعه کسب‌وکار", 7],
+    ["unit_of_measure", "piece", "عدد", 1],
+    ["unit_of_measure", "kilogram", "کیلوگرم", 2],
+    ["unit_of_measure", "liter", "لیتر", 3],
+    ["unit_of_measure", "package", "بسته", 4],
+    ["unit_of_measure", "meter", "متر", 5],
+    ["unit_of_measure", "box", "جعبه", 6],
   ];
   for (const [family, code, labelFa, sortOrder] of LOOKUPS) {
     await db.lookupValue.upsert({
@@ -624,6 +661,11 @@ async function main() {
     ["recurring.retry_days", 3, "Days to wait before retrying a failed recurring charge"],
     ["campaigns.milestone_percents", [50, 80, 100], "Campaign progress milestones that notify the owner"],
     ["donations.public_attribution", true, "Show donor names on public supporter lists (individual opt-out respected)"],
+    // Stage 4 — commerce & inventory configuration
+    ["shop.return_window_days", 7, "Days after payment during which returns are accepted (earnings become payable after it)"],
+    ["inventory.allow_negative_stock", false, "Explicitly authorized negative stock — keep false in production (D-023)"],
+    ["producers.portal_enabled", true, "Global switch for the producer self-service portal (owner STAGE 4 §11)"],
+    ["shop.reservation_ttl_minutes", 15, "Checkout stock reservation TTL (aligned with the payment window)"],
   ];
   for (const [key, value, description] of settings) {
     await db.systemSetting.upsert({
@@ -1003,6 +1045,191 @@ async function main() {
     }
   }
   console.log("demo sponsor + contract ensured (1)");
+
+  // ------------------------------------------------------------------
+  // 11. Stage 4 demo data — empowerment, production, catalog, commerce.
+  //     9-series codes so live generators (max+1) continue after them.
+  // ------------------------------------------------------------------
+  // Categories (parity with the public website shop taxonomy)
+  const demoCategories: Array<[string, string, number]> = [
+    ["food", "خوراکی", 1], ["handicrafts", "صنایع دستی", 2], ["gift-pack", "بسته‌بندی و هدیه", 3],
+    ["bags-knits", "کیف و بافت", 4], ["home-care", "مراقبت و خانه", 5], ["jewelry", "زیورآلات", 6],
+    ["health", "درمان", 7], ["housing", "مسکن", 8], ["education", "آموزش", 9], ["empower", "توانمندسازی", 10],
+  ];
+  const catIds = new Map<string, string>();
+  for (const [slug, nameFa, sortOrder] of demoCategories) {
+    const c = await db.productCategory.upsert({
+      where: { slug },
+      create: { slug, nameFa, sortOrder, createdById: admin!.id },
+      update: { nameFa, sortOrder },
+    });
+    catIds.set(slug, c.id);
+  }
+  console.log("demo product categories ensured (10)");
+
+  // Warehouse + shipping methods + default revenue-share policy
+  const warehouse = await db.warehouse.upsert({
+    where: { code: "WH-MAIN" },
+    create: { code: "WH-MAIN", nameFa: "انبار مرکزی خیریه", location: "تهران — کارگاه مرکزی", createdById: admin!.id },
+    update: {},
+  });
+  for (const m of [
+    { code: "post", nameFa: "پست پیشتاز", provider: "post", baseCostToman: 65_000, perKgCostToman: 15_000 },
+    { code: "tipax", nameFa: "تیپاکس (پس‌کرایه)", provider: "tipax", baseCostToman: 90_000, perKgCostToman: 20_000 },
+    { code: "pickup", nameFa: "تحویل حضوری در خیریه", provider: "manual", baseCostToman: 0, perKgCostToman: 0 },
+  ]) {
+    await db.shippingMethod.upsert({ where: { code: m.code }, create: m, update: {} });
+  }
+  let policy = await db.revenueSharePolicy.findUnique({ where: { policyNo: "RSP-9001" } });
+  if (!policy) {
+    policy = await db.revenueSharePolicy.create({
+      data: {
+        policyNo: "RSP-9001", nameFa: "سیاست پیش‌فرض سهیم‌سازی (۷۰/۲۵/۵)", scopeType: "global",
+        linesJson: JSON.stringify([
+          { key: "producer", labelFa: "سهم تولیدگر", percent: 70 },
+          { key: "foundation", labelFa: "سهم خیریه", percent: 25 },
+          { key: "production_expense", labelFa: "هزینه تولید", percent: 5 },
+        ]),
+        createdById: admin!.id,
+      },
+    });
+  }
+  console.log("warehouse + shipping methods + default policy ensured");
+
+  // Workshop + producers (one with a portal account)
+  const workshop = await db.productionWorkshop.upsert({
+    where: { workshopNo: "WSH-9001" },
+    create: { workshopNo: "WSH-9001", nameFa: "کارگاه بافت و دوخت همراهان نور (نمونه)", location: "ساختمان مرکزی — طبقه دوم", capacity: 12, createdById: admin!.id },
+    update: {},
+  });
+  async function ensureProducer(no: string, firstName: string, lastName: string, phone: string, opts?: { email?: string; password?: string; portal?: boolean }): Promise<string> {
+    let person = await db.person.findUnique({ where: { phone } });
+    if (!person) {
+      person = await db.person.create({
+        data: {
+          firstName, lastName, phone, email: opts?.email ?? null,
+          preferredChannel: "sms", verificationStatus: "verified", registrationSource: "office",
+          dedupKey: `demo-producer:${randomUUID()}`,
+          relations: { create: [{ kind: "beneficiary" }] },
+        },
+      });
+    }
+    const existing = await db.producer.findUnique({ where: { producerNo: no } });
+    if (existing) return existing.id;
+    const count = await db.producer.count();
+    const beneficiary = await db.beneficiary.findUnique({ where: { personId: person.id } });
+    const producer = await db.producer.create({
+      data: {
+        producerNo: no, personId: person.id, beneficiaryId: beneficiary?.id ?? null, workshopId: workshop.id,
+        skills: "بافت قلاب‌بافی، گلدوزی", status: "active", portalEnabled: opts?.portal ?? false,
+        portalInvitedAt: opts?.portal ? daysAgo(10) : null,
+        joinedAt: daysAgo(90), createdById: admin!.id,
+      },
+    });
+    if (opts?.portal && opts.email && opts.password && !(await db.user.findUnique({ where: { email: opts.email } }))) {
+      const u = await db.user.create({
+        data: { personId: person.id, email: opts.email, phone, displayNameFa: `${firstName} ${lastName}`, status: "active" },
+      });
+      await db.credential.create({ data: { userId: u.id, passwordHash: await hash(opts.password, ARGON_OPTS) } });
+      await db.userRole.create({ data: { userId: u.id, roleId: roleIds.get("PRODUCER")!, scopeType: "producer", scopeId: producer.id } });
+      await db.producer.update({ where: { id: producer.id }, data: { userId: u.id } });
+    }
+    return producer.id;
+  }
+  const producer1 = await ensureProducer("PRC-9001", "فاطمه", "حسینی", "09351111111");
+  const producer2 = await ensureProducer("PRC-9002", "زینب", "کاظمی", "09353333333");
+  const producer3 = await ensureProducer("PRC-9003", "سمیه", "رحیمی", "09354444444", { email: "producer@noorehsan.local", password: "NecProduce!2026x", portal: true });
+  void producer3;
+  console.log("demo producers ensured (3, one with portal account)");
+
+  // Raw materials + stock receipts
+  const materials: Array<[string, string, number, number]> = [
+    ["RM-YARN-001", "کاموای پشمی درجه یک", 180_000, 120],
+    ["RM-FABRIC-001", "پارچه ترمه", 450_000, 40],
+  ];
+  for (const [sku, nameFa, unitCost, qty] of materials) {
+    const item = await db.inventoryItem.upsert({
+      where: { sku },
+      create: { sku, nameFa, kind: "raw_material", unit: "متر", unitCostToman: unitCost, reorderPoint: 20, createdById: admin!.id },
+      update: { nameFa, unitCostToman: unitCost },
+    });
+    const bal = await db.inventoryBalance.findUnique({ where: { itemId_warehouseId: { itemId: item.id, warehouseId: warehouse.id } } });
+    if (!bal) {
+      await db.inventoryBalance.create({ data: { itemId: item.id, warehouseId: warehouse.id, qtyOnHand: qty } });
+      await db.stockMovement.create({
+        data: { itemId: item.id, warehouseId: warehouse.id, movementType: "receipt", qty, balanceAfter: qty, unitCostToman: unitCost, refType: "Seed", note: "موجودی اولیه (seed)", actorUserId: admin!.id },
+      });
+    }
+  }
+  console.log("demo raw materials ensured (2)");
+
+  // Finished products (images reuse the frozen mirror's /images/* assets)
+  const demoProducts: Array<{
+    no: string; nameFa: string; slug: string; sku: string; cat: string; price: number; cost: number;
+    image: string; producerId: string; kind: string; stock: number; story: string; status?: string;
+  }> = [
+    { no: `PRD-${jyNow}-90001`, nameFa: "روسری ترمه‌دوزی دستباف", slug: "termeh-scarf-90001", sku: "SCARF-90001", cat: "bags-knits", price: 980_000, cost: 340_000, image: "/images/product-termeh.png", producerId: producer1, kind: "handmade", stock: 24, story: "گلابتون‌دوزی دست فاطمه؛ هر روسری حدود ۴۰ ساعت کار دقیق دارد." },
+    { no: `PRD-${jyNow}-90002`, nameFa: "کیف بافت فیروزه‌ای", slug: "crochet-bag-90002", sku: "BAG-90002", cat: "bags-knits", price: 640_000, cost: 210_000, image: "/images/product-killim-bag.png", producerId: producer1, kind: "handmade", stock: 18, story: "کیف‌های قلاب‌بافی با نخ پنبه‌ای مرغوب." },
+    { no: `PRD-${jyNow}-90003`, nameFa: "عسل طبیعی کوهستان (بسته ۹۰۰ گرمی)", slug: "mountain-honey-90003", sku: "HONEY-90003", cat: "food", price: 520_000, cost: 300_000, image: "/images/product-honey.png", producerId: producer2, kind: "physical", stock: 60, story: "برداشت از کندوهای حمایتی زینب در دامنه‌های اطراف." },
+    { no: `PRD-${jyNow}-90004`, nameFa: "بشقاب سفالی لعاب‌دار", slug: "pottery-bowl-90004", sku: "POT-90004", cat: "handicrafts", price: 760_000, cost: 280_000, image: "/images/pottery.png", producerId: producer2, kind: "made_to_order", stock: 0, story: "سفال‌گری دست‌ساز، سفارشی و در مدت ۱۰ روز کاری ساخته می‌شود.", status: "draft" },
+  ];
+  for (const p of demoProducts) {
+    if (await db.product.findUnique({ where: { slug: p.slug } })) continue;
+    const product = await db.product.create({
+      data: {
+        productNo: p.no, nameFa: p.nameFa, slug: p.slug, sku: p.sku,
+        descriptionFa: p.story, storyFa: p.story, categoryId: catIds.get(p.cat)!,
+        kind: p.kind, producerId: p.producerId, priceToman: p.price, costToman: p.cost,
+        weightGrams: 500, shippingNotes: "بسته‌بندی ضدضربه",
+        specsJson: JSON.stringify([{ key: "جنس", value: "دست‌ساز" }, { key: "محل تولید", value: "کارگاه خیریه" }]),
+        imagesJson: JSON.stringify([p.image]),
+        status: p.status ?? "published", publishedAt: p.status === "draft" ? null : daysAgo(20),
+        publishedById: p.status === "draft" ? null : admin!.id,
+        trackInventory: p.kind !== "made_to_order", leadTimeDays: p.kind === "made_to_order" ? 10 : null,
+        createdById: admin!.id,
+      },
+    });
+    if (p.kind !== "made_to_order") {
+      const item = await db.inventoryItem.create({
+        data: { sku: `FG-${p.sku}`, nameFa: p.nameFa, kind: "finished_good", unit: "عدد", unitCostToman: p.cost, reorderPoint: 5, productId: product.id, createdById: admin!.id },
+      });
+      await db.inventoryBalance.create({ data: { itemId: item.id, warehouseId: warehouse.id, qtyOnHand: p.stock } });
+      await db.stockMovement.create({
+        data: { itemId: item.id, warehouseId: warehouse.id, movementType: "receipt", qty: p.stock, balanceAfter: p.stock, unitCostToman: p.cost, refType: "Seed", note: "موجودی اولیه محصول (seed)", actorUserId: admin!.id },
+      });
+    }
+  }
+  console.log("demo products ensured (4: 3 published, 1 draft)");
+
+  // Empowerment program + enrollments for the demo beneficiaries
+  const demoProgram = await db.empowermentProgram.findUnique({ where: { programNo: `PRG-${jyNow}-901` } });
+  if (!demoProgram) {
+    const progOwner = (await db.user.findUnique({ where: { email: "socialwork@noorehsan.local" } }))?.id ?? admin!.id;
+    const program = await db.empowermentProgram.create({
+      data: {
+        programNo: `PRG-${jyNow}-901`, titleFa: "دوره بافت و قلاب‌بافی همراهان نور (نمونه)",
+        descriptionFa: "آموزش مهارت قلاب‌بافی و تولید محصولات قابل فروش در فروشگاه خیریه.",
+        category: "handicrafts", objectives: "ایجاد مهارت قابل درآمدزایی برای ۱۰ همراه نور",
+        targetAudience: "زنان سرپرست خانوار تحت پوشش", eligibilityCriteria: "حداقل سواد ابتدایی؛ علاقه به بافت",
+        startDate: daysAgo(45), endDate: daysAhead(45), capacity: 12, budgetToman: 60_000_000,
+        status: "active", ownerUserId: progOwner, createdById: admin!.id,
+        trainers: { create: [{ nameFa: "استاد مریم رجبی", fieldFa: "قلاب‌بافی و بافت", note: "مربی رسمی فنی‌وحرفه‌ای" }] },
+      },
+    });
+    const ben1 = await db.beneficiary.findFirst({ where: { person: { phone: "09351111111" } } });
+    const ben2 = await db.beneficiary.findFirst({ where: { person: { phone: "09352222222" } } });
+    if (ben1) {
+      await db.programEnrollment.create({
+        data: { enrollmentNo: `ENR-${jyNow}-9001`, programId: program.id, beneficiaryId: ben1.id, status: "active", progressPercent: 60, enrolledById: admin!.id },
+      });
+    }
+    if (ben2) {
+      await db.programEnrollment.create({
+        data: { enrollmentNo: `ENR-${jyNow}-9002`, programId: program.id, beneficiaryId: ben2.id, status: "enrolled", progressPercent: 0, enrolledById: admin!.id },
+      });
+    }
+  }
+  console.log("demo empowerment program ensured (1, 2 enrollments)");
 
   console.log(`== Stage 1 seed: done at ${now.toISOString()} ==`);
 }

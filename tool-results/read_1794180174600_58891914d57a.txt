@@ -1,0 +1,1208 @@
+     1→// ============================================================================
+     2→// Noor Ehsan Fatemi Charity Management System — Prisma schema
+     3→// M001: Identity, Dual-Portal Sessions, RBAC, Staff, Invitations, Audit,
+     4→//       Notifications, Login History, Verification tokens (Stage 1 scope).
+     5→// Conventions (DATA_MODEL.md §1): cuid PKs, UTC timestamps, soft delete via
+     6→// deletedAt, enum-like fields are validated strings, integer Toman for money.
+     7→// ============================================================================
+     8→
+     9→generator client {
+    10→  provider = "prisma-client-js"
+    11→}
+    12→
+    13→datasource db {
+    14→  provider = "sqlite"
+    15→  url      = env("DATABASE_URL")
+    16→}
+    17→
+    18→// ---------------------------------------------------------------------------
+    19→// [2] People & Relationships — single source of natural-person attributes
+    20→// ---------------------------------------------------------------------------
+    21→model Person {
+    22→  id                 String    @id @default(cuid())
+    23→  firstName          String
+    24→  lastName           String
+    25→  nationalId         String?   @unique // P3 — never in URLs, logs, or public payloads
+    26→  phone              String?   @unique
+    27→  email              String?
+    28→  address            String? // P2
+    29→  birthDate          DateTime?
+    30→  preferredChannel   String? // lookup: preferred_channel
+    31→  verificationStatus String    @default("unverified") // unverified | pending | verified | failed
+    32→  status             String    @default("active") // active | inactive | archived
+    33→  registrationSource String? // lookup: registration_source
+    34→  dedupKey           String    @unique
+    35→  deletedAt          DateTime?
+    36→  createdAt          DateTime  @default(now())
+    37→  updatedAt          DateTime  @updatedAt
+    38→  users              User[]
+    39→
+    40→  // Registry relationships (donor/customer/beneficiary/employee/volunteer/…)
+    41→  relations        PersonRelation[]
+    42→  tags             PersonTag[]
+    43→  consents         ConsentRecord[]
+    44→  interactions     InteractionLog[]
+    45→  outgoingRels     PersonRelationship[]    @relation("RelFromPerson")
+    46→  incomingRels     PersonRelationship[]    @relation("RelToPerson")
+    47→  householdsAsHead Household[]             @relation("HouseholdHead")
+    48→  householdMembers HouseholdMember[]
+    49→  beneficiary      Beneficiary?
+    50→  mergeSurvivor    PersonMergeLog[]        @relation("MergeSurvivor")
+    51→  mergeLoser       PersonMergeLog[]        @relation("MergeLoser")
+    52→  updateRequests   PersonUpdateRequest[]
+    53→  documents        PersonDocument[]
+    54→  donorProfile     DonorProfile?
+    55→  sponsorReps      SponsorRepresentative[] @relation("SponsorRepPerson")
+    56→
+    57→  @@index([lastName, firstName])
+    58→  @@index([status])
+    59→}
+    60→
+    61→// A person's authorized relationship types with the foundation
+    62→model PersonRelation {
+    63→  id        String   @id @default(cuid())
+    64→  personId  String
+    65→  kind      String // lookup: person_relation_kind (donor/customer/beneficiary/employee/volunteer/corporate_representative/other)
+    66→  note      String?
+    67→  createdAt DateTime @default(now())
+    68→  person    Person   @relation(fields: [personId], references: [id])
+    69→
+    70→  @@unique([personId, kind])
+    71→}
+    72→
+    73→model PersonTag {
+    74→  id          String   @id @default(cuid())
+    75→  personId    String
+    76→  tag         String
+    77→  createdById String?
+    78→  createdAt   DateTime @default(now())
+    79→  person      Person   @relation(fields: [personId], references: [id])
+    80→
+    81→  @@unique([personId, tag])
+    82→  @@index([tag])
+    83→}
+    84→
+    85→// Consent & privacy records (SPEC §9 / Stage 2 §2)
+    86→model ConsentRecord {
+    87→  id           String    @id @default(cuid())
+    88→  personId     String
+    89→  kind         String // lookup: consent_kind
+    90→  granted      Boolean
+    91→  grantedAt    DateTime  @default(now())
+    92→  revokedAt    DateTime?
+    93→  note         String?
+    94→  recordedById String?
+    95→  createdAt    DateTime  @default(now())
+    96→  person       Person    @relation(fields: [personId], references: [id])
+    97→
+    98→  @@index([personId])
+    99→}
+   100→
+   101→// Directed relationships between persons (parent/child/spouse/guardian/dependent/…)
+   102→model PersonRelationship {
+   103→  id           String    @id @default(cuid())
+   104→  fromPersonId String
+   105→  toPersonId   String
+   106→  kind         String // lookup: household_relation (parent/child/spouse/guardian/dependent/other)
+   107→  note         String?
+   108→  startedAt    DateTime  @default(now())
+   109→  endedAt      DateTime? // history: ended relations are kept
+   110→  createdById  String?
+   111→  createdAt    DateTime  @default(now())
+   112→  fromPerson   Person    @relation("RelFromPerson", fields: [fromPersonId], references: [id])
+   113→  toPerson     Person    @relation("RelToPerson", fields: [toPersonId], references: [id])
+   114→
+   115→  @@unique([fromPersonId, toPersonId, kind])
+   116→  @@index([fromPersonId])
+   117→  @@index([toPersonId])
+   118→}
+   119→
+   120→// Interaction / contact / visit history (office use; optional case link)
+   121→model InteractionLog {
+   122→  id         String       @id @default(cuid())
+   123→  personId   String
+   124→  caseId     String?
+   125→  kind       String // note | call | sms | email | visit | meeting
+   126→  summary    String
+   127→  isInternal Boolean      @default(true)
+   128→  occurredAt DateTime     @default(now())
+   129→  actorId    String? // User.id (logical reference, application-enforced)
+   130→  createdAt  DateTime     @default(now())
+   131→  person     Person       @relation(fields: [personId], references: [id])
+   132→  theCase    SupportCase? @relation(fields: [caseId], references: [id])
+   133→
+   134→  @@index([personId, occurredAt])
+   135→  @@index([caseId])
+   136→}
+   137→
+   138→// Authorized duplicate merges — append-only trail
+   139→model PersonMergeLog {
+   140→  id          String   @id @default(cuid())
+   141→  survivorId  String
+   142→  mergedId    String
+   143→  reason      String
+   144→  movedCounts String? // JSON summary of what moved
+   145→  actorId     String?
+   146→  at          DateTime @default(now())
+   147→  survivor    Person   @relation("MergeSurvivor", fields: [survivorId], references: [id])
+   148→  merged      Person   @relation("MergeLoser", fields: [mergedId], references: [id])
+   149→
+   150→  @@index([survivorId])
+   151→  @@index([mergedId])
+   152→}
+   153→
+   154→// Public-portal profile update requests, reviewed by the office
+   155→model PersonUpdateRequest {
+   156→  id                String    @id @default(cuid())
+   157→  personId          String
+   158→  requestedByUserId String?
+   159→  payloadJson       String // requested field changes
+   160→  status            String    @default("pending") // pending | approved | rejected
+   161→  note              String?
+   162→  reviewedById      String?
+   163→  reviewedAt        DateTime?
+   164→  createdAt         DateTime  @default(now())
+   165→  updatedAt         DateTime  @updatedAt
+   166→  person            Person    @relation(fields: [personId], references: [id])
+   167→
+   168→  @@index([status])
+   169→  @@index([personId])
+   170→}
+   171→
+   172→// ---------------------------------------------------------------------------
+   173→// [1] IAM — User account (identity != credentials != membership != roles)
+   174→// ---------------------------------------------------------------------------
+   175→model User {
+   176→  id             String    @id @default(cuid())
+   177→  personId       String?   @unique
+   178→  email          String?   @unique
+   179→  phone          String?   @unique
+   180→  displayNameFa  String
+   181→  status         String    @default("active") // active | locked | disabled
+   182→  mfaEnabled     Boolean   @default(false)
+   183→  mfaSecret      String? // base32 TOTP secret — never logged, never exported
+   184→  mfaConfirmedAt DateTime?
+   185→  lastLoginAt    DateTime?
+   186→  deletedAt      DateTime?
+   187→  createdAt      DateTime  @default(now())
+   188→  updatedAt      DateTime  @updatedAt
+   189→
+   190→  person              Person?             @relation(fields: [personId], references: [id])
+   191→  credential          Credential?
+   192→  sessions            Session[]
+   193→  userRoles           UserRole[]
+   194→  staffMembership     StaffMembership?
+   195→  loginHistory        LoginHistory[]
+   196→  notifications       Notification[]
+   197→  verificationTokens  VerificationToken[]
+   198→  auditEvents         AuditLog[]          @relation("AuditActor")
+   199→  invitationsAccepted StaffInvitation[]   @relation("InvitationAcceptee")
+   200→  rolesAssigned       UserRole[]          @relation("RoleAssigner")
+   201→  invitationsCreated  StaffInvitation[]   @relation("InvitationCreator")
+   202→  notificationsSent   Notification[]      @relation("NotificationCreator")
+   203→
+   204→  @@index([status])
+   205→  @@index([phone])
+   206→}
+   207→
+   208→model Credential {
+   209→  id                 String    @id @default(cuid())
+   210→  userId             String    @unique
+   211→  passwordHash       String // argon2id
+   212→  algo               String    @default("argon2id")
+   213→  failedAttempts     Int       @default(0)
+   214→  lockedUntil        DateTime?
+   215→  mustChangePassword Boolean   @default(false)
+   216→  lastChangedAt      DateTime  @default(now())
+   217→  createdAt          DateTime  @default(now())
+   218→  updatedAt          DateTime  @updatedAt
+   219→  user               User      @relation(fields: [userId], references: [id])
+   220→}
+   221→
+   222→model Session {
+   223→  id                String    @id @default(cuid())
+   224→  userId            String
+   225→  portal            String // public | office
+   226→  tokenHash         String    @unique // sha256 of the opaque 256-bit token
+   227→  ip                String
+   228→  userAgent         String
+   229→  createdIp         String
+   230→  lastSeenAt        DateTime  @default(now())
+   231→  idleExpiresAt     DateTime
+   232→  absoluteExpiresAt DateTime
+   233→  revokedAt         DateTime?
+   234→  revokedReason     String?
+   235→  createdAt         DateTime  @default(now())
+   236→  updatedAt         DateTime  @updatedAt
+   237→  user              User      @relation(fields: [userId], references: [id])
+   238→
+   239→  @@index([userId, portal])
+   240→  @@index([idleExpiresAt])
+   241→  @@index([absoluteExpiresAt])
+   242→}
+   243→
+   244→// RBAC: roles, granular permissions, mappings, user assignments with scope
+   245→model Role {
+   246→  id              String                @id @default(cuid())
+   247→  code            String                @unique // SUPER_ADMIN, DONOR, ...
+   248→  nameFa          String
+   249→  descriptionFa   String?
+   250→  portal          String // office | public
+   251→  isSystem        Boolean               @default(true)
+   252→  deletedAt       DateTime?
+   253→  createdAt       DateTime              @default(now())
+   254→  updatedAt       DateTime              @updatedAt
+   255→  permissions     RolePermission[]
+   256→  userRoles       UserRole[]
+   257→  invitationRoles StaffInvitationRole[]
+   258→}
+   259→
+   260→model Permission {
+   261→  id              String           @id @default(cuid())
+   262→  code            String           @unique // e.g. beneficiary.view
+   263→  family          String // iam | beneficiary | case | donation | finance | public | ...
+   264→  descriptionEn   String
+   265→  deletedAt       DateTime?
+   266→  createdAt       DateTime         @default(now())
+   267→  updatedAt       DateTime         @updatedAt
+   268→  rolePermissions RolePermission[]
+   269→
+   270→  @@index([family])
+   271→}
+   272→
+   273→model RolePermission {
+   274→  roleId       String
+   275→  permissionId String
+   276→  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+   277→  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+   278→
+   279→  @@id([roleId, permissionId])
+   280→}
+   281→
+   282→model UserRole {
+   283→  id           String    @id @default(cuid())
+   284→  userId       String
+   285→  roleId       String
+   286→  scopeType    String    @default("global") // global | department | assigned | own
+   287→  scopeId      String    @default("") // department id when scopeType=department
+   288→  validFrom    DateTime  @default(now())
+   289→  validTo      DateTime?
+   290→  assignedById String?
+   291→  createdAt    DateTime  @default(now())
+   292→  updatedAt    DateTime  @updatedAt
+   293→  user         User      @relation(fields: [userId], references: [id])
+   294→  role         Role      @relation(fields: [roleId], references: [id])
+   295→  assignedBy   User?     @relation("RoleAssigner", fields: [assignedById], references: [id])
+   296→
+   297→  @@unique([userId, roleId, scopeType, scopeId])
+   298→  @@index([userId])
+   299→  @@index([roleId])
+   300→}
+   301→
+   302→// Internal organizational membership — gatekeeper of the /office portal
+   303→model StaffMembership {
+   304→  id           String      @id @default(cuid())
+   305→  userId       String      @unique
+   306→  employeeNo   String      @unique
+   307→  departmentId String?
+   308→  status       String      @default("active") // active | suspended | ended
+   309→  joinedAt     DateTime    @default(now())
+   310→  endedAt      DateTime?
+   311→  deletedAt    DateTime?
+   312→  createdAt    DateTime    @default(now())
+   313→  updatedAt    DateTime    @updatedAt
+   314→  user         User        @relation(fields: [userId], references: [id])
+   315→  department   Department? @relation(fields: [departmentId], references: [id])
+   316→
+   317→  @@index([departmentId])
+   318→  @@index([status])
+   319→}
+   320→
+   321→model Department {
+   322→  id          String            @id @default(cuid())
+   323→  code        String            @unique
+   324→  nameFa      String
+   325→  parentId    String?
+   326→  deletedAt   DateTime?
+   327→  createdAt   DateTime          @default(now())
+   328→  updatedAt   DateTime          @updatedAt
+   329→  parent      Department?       @relation("DeptTree", fields: [parentId], references: [id])
+   330→  children    Department[]      @relation("DeptTree")
+   331→  memberships StaffMembership[]
+   332→  invitations StaffInvitation[]
+   333→
+   334→  @@index([parentId])
+   335→}
+   336→
+   337→// Internal employee invitation (secure single-use token flow)
+   338→model StaffInvitation {
+   339→  id               String                @id @default(cuid())
+   340→  email            String
+   341→  phone            String?
+   342→  displayNameFa    String
+   343→  departmentId     String?
+   344→  tokenHash        String                @unique
+   345→  status           String                @default("pending") // pending | accepted | revoked | expired
+   346→  expiresAt        DateTime
+   347→  invitedById      String
+   348→  acceptedAt       DateTime?
+   349→  acceptedByUserId String?
+   350→  createdAt        DateTime              @default(now())
+   351→  updatedAt        DateTime              @updatedAt
+   352→  invitedBy        User                  @relation("InvitationCreator", fields: [invitedById], references: [id])
+   353→  acceptedBy       User?                 @relation("InvitationAcceptee", fields: [acceptedByUserId], references: [id])
+   354→  department       Department?           @relation(fields: [departmentId], references: [id])
+   355→  roles            StaffInvitationRole[]
+   356→
+   357→  @@index([email])
+   358→  @@index([status])
+   359→}
+   360→
+   361→model StaffInvitationRole {
+   362→  invitationId String
+   363→  roleId       String
+   364→  invitation   StaffInvitation @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+   365→  role         Role            @relation(fields: [roleId], references: [id], onDelete: Cascade)
+   366→
+   367→  @@id([invitationId, roleId])
+   368→}
+   369→
+   370→// One-time tokens: email verification, phone verification, password reset
+   371→model VerificationToken {
+   372→  id         String    @id @default(cuid())
+   373→  userId     String?
+   374→  identifier String // email or phone the token applies to
+   375→  kind       String // email_verify | phone_verify | password_reset
+   376→  tokenHash  String    @unique
+   377→  expiresAt  DateTime
+   378→  consumedAt DateTime?
+   379→  createdAt  DateTime  @default(now())
+   380→  user       User?     @relation(fields: [userId], references: [id])
+   381→
+   382→  @@index([identifier, kind])
+   383→  @@index([expiresAt])
+   384→}
+   385→
+   386→// Append-only login history (brute-force visibility + device/session audit)
+   387→model LoginHistory {
+   388→  id          String   @id @default(cuid())
+   389→  userId      String?
+   390→  attemptedId String // email or phone as typed
+   391→  portal      String // public | office
+   392→  success     Boolean
+   393→  reason      String? // ok | bad_credentials | locked | disabled | no_membership | mfa_failed | ...
+   394→  ip          String
+   395→  userAgent   String
+   396→  createdAt   DateTime @default(now())
+   397→  user        User?    @relation(fields: [userId], references: [id])
+   398→
+   399→  @@index([userId, createdAt])
+   400→  @@index([attemptedId, createdAt])
+   401→  @@index([createdAt])
+   402→}
+   403→
+   404→// [19] Audit & Compliance — append-only; nobody may edit or delete rows
+   405→model AuditLog {
+   406→  id           String   @id @default(cuid())
+   407→  actorUserId  String?
+   408→  roleSnapshot String? // comma-joined role codes at action time
+   409→  action       String // e.g. auth.login.success, user.role.assigned
+   410→  entityType   String
+   411→  entityId     String?
+   412→  beforeJson   String?
+   413→  afterJson    String?
+   414→  success      Boolean  @default(true)
+   415→  requestId    String?
+   416→  ip           String?
+   417→  userAgent    String?
+   418→  at           DateTime @default(now())
+   419→  actor        User?    @relation("AuditActor", fields: [actorUserId], references: [id])
+   420→
+   421→  @@index([entityType, entityId])
+   422→  @@index([actorUserId, at])
+   423→  @@index([at])
+   424→  @@index([action])
+   425→}
+   426→
+   427→// [17] Notifications (in-app for Stage 1)
+   428→model Notification {
+   429→  id          String    @id @default(cuid())
+   430→  userId      String
+   431→  channel     String    @default("in_app") // in_app | email | sms
+   432→  titleFa     String
+   433→  bodyFa      String
+   434→  entityType  String?
+   435→  entityId    String?
+   436→  link        String?
+   437→  readAt      DateTime?
+   438→  sentAt      DateTime  @default(now())
+   439→  createdById String?
+   440→  createdAt   DateTime  @default(now())
+   441→  updatedAt   DateTime  @updatedAt
+   442→  user        User      @relation(fields: [userId], references: [id])
+   443→  createdBy   User?     @relation("NotificationCreator", fields: [createdById], references: [id])
+   444→
+   445→  @@index([userId, readAt])
+   446→  @@index([userId, sentAt])
+   447→}
+   448→
+   449→// ---------------------------------------------------------------------------
+   450→// [3] Beneficiary Management (همراهان نور) — Stage 2
+   451→// ---------------------------------------------------------------------------
+   452→model Household {
+   453→  id            String            @id @default(cuid())
+   454→  nameFa        String?
+   455→  address       String?
+   456→  headPersonId  String?
+   457→  notes         String?
+   458→  deletedAt     DateTime?
+   459→  createdAt     DateTime          @default(now())
+   460→  updatedAt     DateTime          @updatedAt
+   461→  head          Person?           @relation("HouseholdHead", fields: [headPersonId], references: [id])
+   462→  members       HouseholdMember[]
+   463→  beneficiaries Beneficiary[]
+   464→
+   465→  @@index([headPersonId])
+   466→}
+   467→
+   468→// Members reference Person — no duplicate person attributes (DATA_MODEL §1).
+   469→// Historical membership: endedAt kept; active membership uniqueness enforced in service.
+   470→model HouseholdMember {
+   471→  id          String    @id @default(cuid())
+   472→  householdId String
+   473→  personId    String
+   474→  relation    String // lookup: household_relation (head/spouse/child/parent/guardian/dependent/other)
+   475→  isHead      Boolean   @default(false)
+   476→  joinedAt    DateTime  @default(now())
+   477→  endedAt     DateTime?
+   478→  note        String?
+   479→  createdAt   DateTime  @default(now())
+   480→  household   Household @relation(fields: [householdId], references: [id])
+   481→  person      Person    @relation(fields: [personId], references: [id])
+   482→
+   483→  @@index([householdId])
+   484→  @@index([personId])
+   485→}
+   486→
+   487→model Beneficiary {
+   488→  id                     String                     @id @default(cuid())
+   489→  personId               String                     @unique
+   490→  beneficiaryCode        String                     @unique // BEN-00001
+   491→  status                 String                     @default("registered")
+   492→  // registered | pending_verification | under_assessment | approved | active | suspended | closed | rejected
+   493→  intakeAt               DateTime                   @default(now())
+   494→  caseWorkerDefaultId    String? // User.id (logical ref)
+   495→  householdId            String?
+   496→  // Socio-economic profile (P3 fields gated by beneficiary.sensitive.view)
+   497→  employmentStatus       String? // lookup: employment_status
+   498→  employerName           String?
+   499→  monthlyIncomeToman     Int?
+   500→  monthlyExpenseToman    Int?
+   501→  housingStatus          String? // lookup: housing_status
+   502→  housingNotes           String?
+   503→  educationLevel         String? // lookup: education_level
+   504→  educationNotes         String?
+   505→  healthStatus           String? // P3
+   506→  healthNotes            String? // P3
+   507→  socialCircumstances    String? // P3
+   508→  economicCircumstances  String? // P3
+   509→  skills                 String?
+   510→  existingSupportSources String?
+   511→  needsSummary           String? // P3
+   512→  deletedAt              DateTime?
+   513→  version                Int                        @default(1)
+   514→  createdAt              DateTime                   @default(now())
+   515→  updatedAt              DateTime                   @updatedAt
+   516→  person                 Person                     @relation(fields: [personId], references: [id])
+   517→  household              Household?                 @relation(fields: [householdId], references: [id])
+   518→  cases                  SupportCase[]
+   519→  statusHistory          BeneficiaryStatusHistory[]
+   520→  documents              BeneficiaryDocument[]
+   521→
+   522→  @@index([status])
+   523→  @@index([householdId])
+   524→}
+   525→
+   526→// Append-only status transitions
+   527→model BeneficiaryStatusHistory {
+   528→  id            String      @id @default(cuid())
+   529→  beneficiaryId String
+   530→  fromStatus    String
+   531→  toStatus      String
+   532→  reason        String?
+   533→  actorId       String?
+   534→  at            DateTime    @default(now())
+   535→  beneficiary   Beneficiary @relation(fields: [beneficiaryId], references: [id])
+   536→
+   537→  @@index([beneficiaryId, at])
+   538→}
+   539→
+   540→model BeneficiaryDocument {
+   541→  id            String      @id @default(cuid())
+   542→  beneficiaryId String
+   543→  kind          String // identity | medical | financial | assessment | contract | receipt | other
+   544→  storagePath   String // private storage key — NEVER a public URL
+   545→  mimeType      String
+   546→  sizeBytes     Int
+   547→  checksum      String
+   548→  uploadedById  String?
+   549→  archivedAt    DateTime?
+   550→  deletedAt     DateTime?
+   551→  createdAt     DateTime    @default(now())
+   552→  updatedAt     DateTime    @updatedAt
+   553→  beneficiary   Beneficiary @relation(fields: [beneficiaryId], references: [id])
+   554→
+   555→  @@index([beneficiaryId, kind])
+   556→}
+   557→
+   558→// ---------------------------------------------------------------------------
+   559→// [4] Support Case Management — Stage 2
+   560→// ---------------------------------------------------------------------------
+   561→model SupportCase {
+   562→  id                     String              @id @default(cuid())
+   563→  caseNo                 String              @unique // CASE-1405-0001
+   564→  beneficiaryId          String
+   565→  categoryCode           String // lookup: case_category
+   566→  title                  String
+   567→  description            String
+   568→  priority               String              @default("medium") // low | medium | high | urgent
+   569→  status                 String              @default("registered")
+   570→  // registered | initial_review | social_assessment | document_verification |
+   571→  // financial_evaluation | awaiting_approval | approved | funding | in_delivery |
+   572→  // follow_up | suspended | returned | closed | rejected
+   573→  requestedAmountToman   Int?
+   574→  estimatedCostToman     Int?
+   575→  approvedAmountToman    Int?
+   576→  collectedAmountToman   Int                 @default(0) // filled by donations (Stage 4)
+   577→  paidAmountToman        Int                 @default(0) // Σ disbursed Assistance
+   578→  assignedSocialWorkerId String? // primary worker (logical ref)
+   579→  relatedCampaignId      String? // set when a campaign funds the case (Stage 4)
+   580→  closureReason          String?
+   581→  openedAt               DateTime            @default(now())
+   582→  closedAt               DateTime?
+   583→  createdById            String?
+   584→  version                Int                 @default(1)
+   585→  createdAt              DateTime            @default(now())
+   586→  updatedAt              DateTime            @updatedAt
+   587→  beneficiary            Beneficiary         @relation(fields: [beneficiaryId], references: [id])
+   588→  statusHistory          CaseStatusHistory[]
+   589→  assignments            CaseAssignment[]
+   590→  assessments            CaseAssessment[]
+   591→  approvals              CaseApproval[]
+   592→  tasks                  CaseTask[]
+   593→  documents              CaseDocument[]
+   594→  assistance             Assistance[]
+   595→  interactions           InteractionLog[]
+   596→
+   597→  @@index([status, priority])
+   598→  @@index([beneficiaryId])
+   599→  @@index([assignedSocialWorkerId])
+   600→  @@index([categoryCode])
+   601→}
+   602→
+   603→// Append-only workflow transitions
+   604→model CaseStatusHistory {
+   605→  id         String      @id @default(cuid())
+   606→  caseId     String
+   607→  fromStatus String
+   608→  toStatus   String
+   609→  reason     String?
+   610→  actorId    String?
+   611→  at         DateTime    @default(now())
+   612→  theCase    SupportCase @relation(fields: [caseId], references: [id])
+   613→
+   614→  @@index([caseId, at])
+   615→}
+   616→
+   617→model CaseAssignment {
+   618→  id             String      @id @default(cuid())
+   619→  caseId         String
+   620→  socialWorkerId String // User.id (logical ref)
+   621→  isPrimary      Boolean     @default(false)
+   622→  assignedAt     DateTime    @default(now())
+   623→  unassignedAt   DateTime?
+   624→  assignedById   String?
+   625→  theCase        SupportCase @relation(fields: [caseId], references: [id])
+   626→
+   627→  @@unique([caseId, socialWorkerId])
+   628→  @@index([socialWorkerId])
+   629→}
+   630→
+   631→// Social / document / financial assessments (P3 content)
+   632→model CaseAssessment {
+   633→  id             String      @id @default(cuid())
+   634→  caseId         String
+   635→  kind           String // social | document | financial
+   636→  assessorId     String
+   637→  assessedAt     DateTime    @default(now())
+   638→  needsSummary   String? // P3
+   639→  recommendation String?
+   640→  result         String? // pass | fail | unclear (document verification)
+   641→  createdAt      DateTime    @default(now())
+   642→  theCase        SupportCase @relation(fields: [caseId], references: [id])
+   643→
+   644→  @@index([caseId, kind])
+   645→}
+   646→
+   647→// Append-only approval decisions (SoD: approver != case creator)
+   648→model CaseApproval {
+   649→  id         String      @id @default(cuid())
+   650→  caseId     String
+   651→  level      String      @default("L1") // L1 (dept) | L2 (CEO, high-value)
+   652→  approverId String
+   653→  decision   String // approved | rejected
+   654→  note       String?
+   655→  decidedAt  DateTime    @default(now())
+   656→  theCase    SupportCase @relation(fields: [caseId], references: [id])
+   657→
+   658→  @@index([caseId])
+   659→}
+   660→
+   661→model CaseTask {
+   662→  id           String      @id @default(cuid())
+   663→  caseId       String
+   664→  title        String
+   665→  kind         String      @default("follow_up") // follow_up | visit | document | other
+   666→  dueAt        DateTime
+   667→  assignedToId String? // User.id (logical ref)
+   668→  status       String      @default("open") // open | done | cancelled
+   669→  doneAt       DateTime?
+   670→  createdById  String?
+   671→  createdAt    DateTime    @default(now())
+   672→  theCase      SupportCase @relation(fields: [caseId], references: [id])
+   673→
+   674→  @@index([caseId, status, dueAt])
+   675→  @@index([assignedToId, status, dueAt])
+   676→}
+   677→
+   678→model CaseDocument {
+   679→  id           String      @id @default(cuid())
+   680→  caseId       String
+   681→  kind         String // identity | medical | financial | assessment | contract | receipt | other
+   682→  storagePath  String
+   683→  mimeType     String
+   684→  sizeBytes    Int
+   685→  checksum     String
+   686→  uploadedById String?
+   687→  archivedAt   DateTime?
+   688→  deletedAt    DateTime?
+   689→  createdAt    DateTime    @default(now())
+   690→  updatedAt    DateTime    @updatedAt
+   691→  theCase      SupportCase @relation(fields: [caseId], references: [id])
+   692→
+   693→  @@index([caseId, kind])
+   694→}
+   695→
+   696→// Cash/goods/service assistance against a case (ledger posting arrives Stage 4)
+   697→model Assistance {
+   698→  id                  String      @id @default(cuid())
+   699→  caseId              String
+   700→  kind                String // cash | goods | service
+   701→  description         String?
+   702→  amountToman         Int?
+   703→  inventoryItemId     String? // goods assistance (Stage 5)
+   704→  status              String      @default("proposed") // proposed | approved | disbursed | reversed
+   705→  proposedById        String?
+   706→  approvedById        String?
+   707→  approvedAt          DateTime?
+   708→  disbursedAt         DateTime?
+   709→  ledgerTransactionId String? // Stage 4
+   710→  createdAt           DateTime    @default(now())
+   711→  updatedAt           DateTime    @updatedAt
+   712→  theCase             SupportCase @relation(fields: [caseId], references: [id])
+   713→
+   714→  @@index([caseId, status])
+   715→}
+   716→
+   717→// ---------------------------------------------------------------------------
+   718→// [20] System Configuration — Stage 2 (configurable rules & categories)
+   719→// ---------------------------------------------------------------------------
+   720→model SystemSetting {
+   721→  id          String   @id @default(cuid())
+   722→  key         String   @unique
+   723→  valueJson   String
+   724→  valueType   String   @default("json") // json | string | number | boolean
+   725→  description String?
+   726→  updatedById String?
+   727→  version     Int      @default(1)
+   728→  createdAt   DateTime @default(now())
+   729→  updatedAt   DateTime @updatedAt
+   730→}
+   731→
+   732→model LookupValue {
+   733→  id        String   @id @default(cuid())
+   734→  family    String
+   735→  code      String
+   736→  labelFa   String
+   737→  sortOrder Int      @default(0)
+   738→  isActive  Boolean  @default(true)
+   739→  createdAt DateTime @default(now())
+   740→  updatedAt DateTime @updatedAt
+   741→
+   742→  @@unique([family, code])
+   743→  @@index([family])
+   744→}
+   745→
+   746→// Registry-level person documents (profile attachments — Stage 2 §2)
+   747→model PersonDocument {
+   748→  id           String    @id @default(cuid())
+   749→  personId     String
+   750→  kind         String // identity | medical | financial | assessment | contract | receipt | other
+   751→  storagePath  String // private storage key — never a public URL
+   752→  mimeType     String
+   753→  sizeBytes    Int
+   754→  checksum     String
+   755→  uploadedById String?
+   756→  archivedAt   DateTime?
+   757→  deletedAt    DateTime?
+   758→  createdAt    DateTime  @default(now())
+   759→  updatedAt    DateTime  @updatedAt
+   760→  person       Person    @relation(fields: [personId], references: [id])
+   761→
+   762→  @@index([personId, kind])
+   763→}
+   764→
+   765→// ===========================================================================
+   766→// STAGE 3 — Donors, Donations, Payments, Allocations, Campaigns,
+   767→//           Recurring plans, Corporate Sponsorship, Reconciliation.
+   768→// Financial rules (DATA_MODEL §3): integer Toman; PaymentTransaction and
+   769→// DonationAllocation are append-only; allocations are the single funding
+   770→// truth (D-017); gateway verification is the only path to `verified` (D-018).
+   771→// ===========================================================================
+   772→
+   773→// Donor persona over a registry Person (no duplicate accounts — SPEC §4).
+   774→model DonorProfile {
+   775→  id                     String                  @id @default(cuid())
+   776→  personId               String                  @unique
+   777→  donorCode              String                  @unique // DON-00001
+   778→  status                 String                  @default("active") // active | inactive | archived
+   779→  isAnonymousPublic      Boolean                 @default(false) // hide name in public attribution
+   780→  communicationPrefsJson String                  @default("{}") // office-managed coarse channel prefs
+   781→  givingNotes            String? // internal notes (never public)
+   782→  createdById            String?
+   783→  deletedAt              DateTime?
+   784→  createdAt              DateTime                @default(now())
+   785→  updatedAt              DateTime                @updatedAt
+   786→  person                 Person                  @relation(fields: [personId], references: [id])
+   787→  donations              Donation[]
+   788→  recurringPlans         RecurringDonationPlan[]
+   789→  segmentMemberships     DonorSegmentMember[]
+   790→
+   791→  @@index([status])
+   792→}
+   793→
+   794→// Manual donor segments (v1) — reports add computed views on top.
+   795→model DonorSegment {
+   796→  id          String               @id @default(cuid())
+   797→  nameFa      String               @unique
+   798→  description String?
+   799→  createdById String?
+   800→  deletedAt   DateTime?
+   801→  createdAt   DateTime             @default(now())
+   802→  updatedAt   DateTime             @updatedAt
+   803→  members     DonorSegmentMember[]
+   804→}
+   805→
+   806→model DonorSegmentMember {
+   807→  id             String       @id @default(cuid())
+   808→  segmentId      String
+   809→  donorProfileId String
+   810→  addedById      String?
+   811→  addedAt        DateTime     @default(now())
+   812→  segment        DonorSegment @relation(fields: [segmentId], references: [id])
+   813→  donorProfile   DonorProfile @relation(fields: [donorProfileId], references: [id])
+   814→
+   815→  @@unique([segmentId, donorProfileId])
+   816→  @@index([donorProfileId])
+   817→}
+   818→
+   819→// Corporate sponsor organization (legal persona).
+   820→model CorporateSponsor {
+   821→  id              String                  @id @default(cuid())
+   822→  sponsorCode     String                  @unique // SPO-0001
+   823→  nameFa          String
+   824→  nameEn          String?
+   825→  legalType       String?
+   826→  registrationNo  String?
+   827→  economicCode    String? // P2
+   828→  legalNationalId String? // شناسه ملی حقوقی — P2
+   829→  website         String?
+   830→  phone           String?
+   831→  email           String?
+   832→  address         String? // P2
+   833→  status          String                  @default("active") // active | suspended | archived
+   834→  notes           String?
+   835→  createdById     String?
+   836→  deletedAt       DateTime?
+   837→  createdAt       DateTime                @default(now())
+   838→  updatedAt       DateTime                @updatedAt
+   839→  representatives SponsorRepresentative[]
+   840→  contracts       SponsorContract[]
+   841→  documents       SponsorDocument[]
+   842→  donations       Donation[]
+   843→
+   844→  @@index([status])
+   845→}
+   846→
+   847→// Portal access for a sponsor is scoped: UserRole(CORPORATE_SPONSOR,
+   848→// scopeType="sponsor", scopeId=sponsor.id) — never role-flag spoofing.
+   849→model SponsorRepresentative {
+   850→  id          String           @id @default(cuid())
+   851→  sponsorId   String
+   852→  personId    String
+   853→  userId      String?          @unique // linked public-portal account
+   854→  titleFa     String?
+   855→  isPrimary   Boolean          @default(false)
+   856→  status      String           @default("active") // active | revoked
+   857→  invitedAt   DateTime?
+   858→  revokedAt   DateTime?
+   859→  revokedById String?
+   860→  createdAt   DateTime         @default(now())
+   861→  sponsor     CorporateSponsor @relation(fields: [sponsorId], references: [id])
+   862→  person      Person           @relation("SponsorRepPerson", fields: [personId], references: [id])
+   863→
+   864→  @@unique([sponsorId, personId])
+   865→  @@index([userId])
+   866→}
+   867→
+   868→model SponsorContract {
+   869→  id                  String                @id @default(cuid())
+   870→  contractNo          String                @unique // CTR-1405-0001
+   871→  sponsorId           String
+   872→  titleFa             String
+   873→  description         String?
+   874→  totalCommittedToman Int
+   875→  status              String                @default("draft") // draft | active | completed | terminated
+   876→  signedAt            DateTime?
+   877→  startsOn            DateTime?
+   878→  endsOn              DateTime?
+   879→  createdById         String?
+   880→  approvedById        String? // activation SoD: approver != creator
+   881→  approvedAt          DateTime?
+   882→  terminatedReason    String?
+   883→  version             Int                   @default(1)
+   884→  createdAt           DateTime              @default(now())
+   885→  updatedAt           DateTime              @updatedAt
+   886→  sponsor             CorporateSponsor      @relation(fields: [sponsorId], references: [id])
+   887→  cases               SponsorContractCase[]
+   888→  installments        SponsorInstallment[]
+   889→  documents           SponsorDocument[]
+   890→
+   891→  @@index([sponsorId, status])
+   892→}
+   893→
+   894→model SponsorContractCase {
+   895→  id         String          @id @default(cuid())
+   896→  contractId String
+   897→  caseId     String
+   898→  addedById  String?
+   899→  addedAt    DateTime        @default(now())
+   900→  contract   SponsorContract @relation(fields: [contractId], references: [id])
+   901→
+   902→  @@unique([contractId, caseId])
+   903→  @@index([caseId])
+   904→}
+   905→
+   906→model SponsorInstallment {
+   907→  id          String          @id @default(cuid())
+   908→  contractId  String
+   909→  seq         Int
+   910→  dueOn       DateTime
+   911→  amountToman Int
+   912→  status      String          @default("pending") // pending | paid | overdue | cancelled
+   913→  paidAt      DateTime?
+   914→  donationId  String? // verified corporate donation covering this installment
+   915→  note        String?
+   916→  createdAt   DateTime        @default(now())
+   917→  updatedAt   DateTime        @updatedAt
+   918→  contract    SponsorContract @relation(fields: [contractId], references: [id])
+   919→
+   920→  @@unique([contractId, seq])
+   921→  @@index([status, dueOn])
+   922→}
+   923→
+   924→model SponsorDocument {
+   925→  id           String           @id @default(cuid())
+   926→  sponsorId    String
+   927→  contractId   String?
+   928→  kind         String // contract | license | report | receipt | other
+   929→  storagePath  String // private storage key — never a public URL
+   930→  mimeType     String
+   931→  sizeBytes    Int
+   932→  checksum     String
+   933→  uploadedById String?
+   934→  deletedAt    DateTime?
+   935→  createdAt    DateTime         @default(now())
+   936→  sponsor      CorporateSponsor @relation(fields: [sponsorId], references: [id])
+   937→  contract     SponsorContract? @relation(fields: [contractId], references: [id])
+   938→
+   939→  @@index([sponsorId])
+   940→  @@index([contractId])
+   941→}
+   942→
+   943→// Fundraising campaign with approval-before-publication (D-019).
+   944→model Campaign {
+   945→  id                  String               @id @default(cuid())
+   946→  campaignNo          String               @unique // CAMP-1405-001
+   947→  titleFa             String
+   948→  descriptionFa       String
+   949→  coverImagePath      String? // public cover under /uploads/covers (magic-byte sniffed)
+   950→  goalAmountToman     Int
+   951→  startAt             DateTime
+   952→  endAt               DateTime
+   953→  status              String               @default("draft")
+   954→  // draft | pending_approval | scheduled | active | paused | completed | cancelled | archived
+   955→  visibility          String               @default("public") // public | private | sponsors_only
+   956→  targetAudience      String?
+   957→  donationOptionsJson String? // preset amount buttons, e.g. [500000,1000000]
+   958→  termsFa             String?
+   959→  ownerUserId         String // campaign owner (office user)
+   960→  submittedAt         DateTime?
+   961→  approvalNote        String?
+   962→  approvedByUserId    String?
+   963→  approvedAt          DateTime?
+   964→  publishedAt         DateTime?
+   965→  completedAt         DateTime?
+   966→  createdById         String?
+   967→  version             Int                  @default(1)
+   968→  deletedAt           DateTime?
+   969→  createdAt           DateTime             @default(now())
+   970→  updatedAt           DateTime             @updatedAt
+   971→  cases               CampaignCase[]
+   972→  donations           Donation[]
+   973→  allocations         DonationAllocation[]
+   974→
+   975→  @@index([status, startAt, endAt])
+   976→  @@index([visibility, status])
+   977→}
+   978→
+   979→model CampaignCase {
+   980→  id         String   @id @default(cuid())
+   981→  campaignId String
+   982→  caseId     String
+   983→  addedById  String?
+   984→  addedAt    DateTime @default(now())
+   985→  campaign   Campaign @relation(fields: [campaignId], references: [id])
+   986→
+   987→  @@unique([campaignId, caseId])
+   988→  @@index([caseId])
+   989→}
+   990→
+   991→// Monetary or in-kind gift. Restriction tag drives the allocation engine.
+   992→model Donation {
+   993→  id                 String                 @id @default(cuid())
+   994→  donationNo         String                 @unique // DN-1405-00001
+   995→  donorProfileId     String?
+   996→  sponsorId          String?
+   997→  userId             String? // initiating portal account (if any)
+   998→  type               String // general | case | campaign | recurring | corporate | in_kind
+   999→  restriction        String                 @default("unrestricted") // unrestricted | case | campaign | program
+  1000→  caseId             String?
+  1001→  campaignId         String?
+  1002→  programId          String? // structural — programs ship Stage 5
+  1003→  recurringPlanId    String?
+  1004→  isMonetary         Boolean                @default(true)
+  1005→  amountToman        Int                    @default(0) // 0 for in-kind
+  1006→  inKindDescription  String?
+  1007→  inKindValueToman   Int?
+  1008→  channel            String // online_gateway | bank_transfer | pos | cash | in_kind | recurring_auto | other
+  1009→  isAnonymous        Boolean                @default(false)
+  1010→  status             String                 @default("pending")
+  1011→  // pending | verified | failed | refunded | partially_refunded | cancelled
+  1012→  gatewayName        String?
+  1013→  donorNameSnapshot  String? // guest receipt label (P2)
+  1014→  donorPhoneSnapshot String? // receipt delivery (P2)
+  1015→  note               String?
+  1016→  metadataJson       String?
+  1017→  donatedAt          DateTime               @default(now())
+  1018→  verifiedAt         DateTime?
+  1019→  verifiedById       String?
+  1020→  refundedToman      Int                    @default(0)
+  1021→  createdById        String?
+  1022→  deletedAt          DateTime?
+  1023→  createdAt          DateTime               @default(now())
+  1024→  updatedAt          DateTime               @updatedAt
+  1025→  donorProfile       DonorProfile?          @relation(fields: [donorProfileId], references: [id])
+  1026→  sponsor            CorporateSponsor?      @relation(fields: [sponsorId], references: [id])
+  1027→  recurringPlan      RecurringDonationPlan? @relation(fields: [recurringPlanId], references: [id])
+  1028→  campaign           Campaign?              @relation(fields: [campaignId], references: [id])
+  1029→  transactions       PaymentTransaction[]
+  1030→  allocations        DonationAllocation[]
+  1031→  refunds            Refund[]
+  1032→  receipt            DonationReceipt?
+  1033→
+  1034→  @@index([status, donatedAt])
+  1035→  @@index([donorProfileId, donatedAt])
+  1036→  @@index([campaignId])
+  1037→  @@index([caseId])
+  1038→  @@index([sponsorId])
+  1039→  @@index([type, channel])
+  1040→}
+  1041→
+  1042→// One row per gateway attempt. The callback signature is the only thing that
+  1043→// can move it to `success` (D-018) — frontend messages never do.
+  1044→model PaymentTransaction {
+  1045→  id                  String    @id @default(cuid())
+  1046→  donationId          String
+  1047→  gateway             String    @default("nec_sandbox")
+  1048→  authority           String    @unique // gateway token
+  1049→  idempotencyKey      String    @unique
+  1050→  amountToman         Int
+  1051→  status              String    @default("initiated")
+  1052→  // initiated | redirected | success | failed | expired | reversed
+  1053→  referenceNo         String? // PSP tracking number
+  1054→  failureReason       String?
+  1055→  callbackPayloadJson String? // redacted payload for audit
+  1056→  initiatedAt         DateTime  @default(now())
+  1057→  expiresAt           DateTime
+  1058→  completedAt         DateTime?
+  1059→  verifiedAt          DateTime?
+  1060→  donation            Donation  @relation(fields: [donationId], references: [id])
+  1061→
+  1062→  @@index([donationId])
+  1063→  @@index([status, initiatedAt])
+  1064→}
+  1065→
+  1066→// Refund workflow — proposal/approval separation of duties (RBAC §6).
+  1067→model Refund {
+  1068→  id               String    @id @default(cuid())
+  1069→  donationId       String
+  1070→  amountToman      Int
+  1071→  reason           String
+  1072→  status           String    @default("proposed") // proposed | approved | rejected | processed
+  1073→  proposedById     String
+  1074→  proposedAt       DateTime  @default(now())
+  1075→  approvedById     String?
+  1076→  approvedAt       DateTime?
+  1077→  rejectedReason   String?
+  1078→  processedAt      DateTime?
+  1079→  gatewayReference String?
+  1080→  createdAt        DateTime  @default(now())
+  1081→  updatedAt        DateTime  @updatedAt
+  1082→  donation         Donation  @relation(fields: [donationId], references: [id])
+  1083→
+  1084→  @@index([donationId, status])
+  1085→  @@index([status])
+  1086→}
+  1087→
+  1088→model DonationReceipt {
+  1089→  id           String   @id @default(cuid())
+  1090→  receiptNo    String   @unique // RC-1405-00001
+  1091→  donationId   String   @unique
+  1092→  amountToman  Int
+  1093→  donorLabelFa String // display name or «خیر ناشناس»
+  1094→  issuedAt     DateTime @default(now())
+  1095→  issuedById   String? // null = system auto-issue on verification
+  1096→  donation     Donation @relation(fields: [donationId], references: [id])
+  1097→
+  1098→  @@index([issuedAt])
+  1099→}
+  1100→
+  1101→// Append-only funding truth (D-017): positive rows allocate, negative rows
+  1102→// reverse. Balance per target = Σ rows. Reversals never mutate history.
+  1103→model DonationAllocation {
+  1104→  id          String    @id @default(cuid())
+  1105→  donationId  String
+  1106→  kind        String    @default("allocation") // allocation | reversal
+  1107→  targetType  String // case | campaign | program | general_pool
+  1108→  caseId      String?
+  1109→  campaignId  String?
+  1110→  programId   String?
+  1111→  amountToman Int // signed
+  1112→  note        String?
+  1113→  createdById String? // null = system auto-allocation of restricted gifts
+  1114→  createdAt   DateTime  @default(now())
+  1115→  donation    Donation  @relation(fields: [donationId], references: [id])
+  1116→  campaign    Campaign? @relation(fields: [campaignId], references: [id])
+  1117→
+  1118→  @@index([donationId])
+  1119→  @@index([targetType, caseId])
+  1120→  @@index([campaignId])
+  1121→}
+  1122→
+  1123→// Recurring mandate backed by a provider-side token reference (D-018).
+  1124→// Card credentials are never stored — only the opaque provider token.
+  1125→model RecurringDonationPlan {
+  1126→  id                 String       @id @default(cuid())
+  1127→  planNo             String       @unique // RDP-1405-0001
+  1128→  donorProfileId     String
+  1129→  userId             String
+  1130→  amountToman        Int
+  1131→  frequency          String // daily | weekly | monthly
+  1132→  dayOfMonth         Int? // 1..31 (monthly)
+  1133→  dayOfWeek          Int? // 0..6 (weekly)
+  1134→  restriction        String       @default("unrestricted") // unrestricted | case | campaign
+  1135→  caseId             String?
+  1136→  campaignId         String?
+  1137→  status             String       @default("active") // active | paused | cancelled | completed
+  1138→  startOn            DateTime
+  1139→  endOn              DateTime?
+  1140→  nextChargeAt       DateTime?
+  1141→  lastChargeAt       DateTime?
+  1142→  failureCount       Int          @default(0)
+  1143→  providerRef        String? // opaque provider mandate token
+  1144→  sandboxNextOutcome String? // documented sandbox test hook: success | failure
+  1145→  cancelReason       String?
+  1146→  cancelledAt        DateTime?
+  1147→  createdById        String?
+  1148→  createdAt          DateTime     @default(now())
+  1149→  updatedAt          DateTime     @updatedAt
+  1150→  donorProfile       DonorProfile @relation(fields: [donorProfileId], references: [id])
+  1151→  donations          Donation[]
+  1152→
+  1153→  @@index([status, nextChargeAt])
+  1154→  @@index([userId])
+  1155→}
+  1156→
+  1157→// Delivery abstraction log for email/SMS (console transport until a provider
+  1158→// is chosen — OPEN_DECISIONS OD-04/OD-05).
+  1159→model OutboundMessage {
+  1160→  id          String    @id @default(cuid())
+  1161→  channel     String // email | sms
+  1162→  recipient   String
+  1163→  kind        String
+  1164→  subjectFa   String?
+  1165→  bodyFa      String
+  1166→  status      String    @default("queued") // queued | sent | failed
+  1167→  error       String?
+  1168→  sentAt      DateTime?
+  1169→  userId      String?
+  1170→  relatedType String?
+  1171→  relatedId   String?
+  1172→  createdAt   DateTime  @default(now())
+  1173→
+  1174→  @@index([kind, createdAt])
+  1175→  @@index([userId])
+  1176→}
+  1177→
+  1178→// Fine-grained, self-managed notification toggles (per event kind/channel).
+  1179→model DonorNotificationPreference {
+  1180→  id        String   @id @default(cuid())
+  1181→  userId    String   @unique
+  1182→  prefsJson String
+  1183→  updatedAt DateTime @updatedAt
+  1184→  createdAt DateTime @default(now())
+  1185→}
+  1186→
+  1187→// Gateway reconciliation batches (finance.reconciliation.run).
+  1188→model ReconciliationBatch {
+  1189→  id                   String   @id @default(cuid())
+  1190→  batchNo              String   @unique // RCB-1405-0001
+  1191→  gateway              String   @default("nec_sandbox")
+  1192→  periodStart          DateTime
+  1193→  periodEnd            DateTime
+  1194→  transactionCount     Int
+  1195→  verifiedCount        Int
+  1196→  failedCount          Int
+  1197→  orphanCount          Int
+  1198→  verifiedAmountToman  Int
+  1199→  initiatedAmountToman Int
+  1200→  mismatchesJson       String?
+  1201→  status               String   @default("closed") // open | closed
+  1202→  note                 String?
+  1203→  runById              String?
+  1204→  createdAt            DateTime @default(now())
+  1205→
+  1206→  @@index([gateway, periodStart])
+  1207→}
+  1208→

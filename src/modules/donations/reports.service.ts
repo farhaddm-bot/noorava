@@ -199,9 +199,12 @@ export async function reconciliationReport(from: Date, to: Date) {
   }
   const mismatches: Array<{ txId: string; donationNo: string | null; issue: string }> = [];
   for (const t of txs) {
-    if (t.status === "success" && t.donation.status !== "verified") mismatches.push({ txId: t.id, donationNo: t.donation.donationNo, issue: "tx success but donation not verified" });
-    if (t.status === "failed" && t.donation.status === "verified") mismatches.push({ txId: t.id, donationNo: t.donation.donationNo, issue: "tx failed but donation verified" });
-    if (["initiated", "redirected"].includes(t.status)) mismatches.push({ txId: t.id, donationNo: t.donation.donationNo, issue: "transaction still open past window" });
+    // Stage 4 (D-020): transactions are subject-aware — order-subject rows have
+    // no donation, so donation-side consistency checks apply only to donations.
+    const donationNo = t.donation?.donationNo ?? null;
+    if (t.status === "success" && t.donationId && t.donation && t.donation.status !== "verified") mismatches.push({ txId: t.id, donationNo, issue: "tx success but donation not verified" });
+    if (t.status === "failed" && t.donationId && t.donation && t.donation.status === "verified") mismatches.push({ txId: t.id, donationNo, issue: "tx failed but donation verified" });
+    if (["initiated", "redirected"].includes(t.status)) mismatches.push({ txId: t.id, donationNo, issue: "transaction still open past window" });
   }
   const batches = await db.reconciliationBatch.findMany({ where: { createdAt: { gte: from, lte: to } }, orderBy: { createdAt: "desc" } });
   return {

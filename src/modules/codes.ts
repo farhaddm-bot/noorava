@@ -123,3 +123,126 @@ export const nextBatchNo = () =>
     (c) => Number.parseInt(c.split("-")[2]!, 10),
     (n) => `RCB-${jalaliYear()}-${String(n).padStart(4, "0")}`,
   );
+
+// ---------------------------------------------------------------------------
+// Stage 4 code generators — empowerment, production, commerce, inventory.
+// ---------------------------------------------------------------------------
+export const nextProgramNo = () =>
+  maxBasedNext(
+    (c) => db.empowermentProgram.findUnique({ where: { programNo: c }, select: { id: true } }),
+    db.empowermentProgram.findFirst({ orderBy: { programNo: "desc" }, select: { programNo: true } }).then((r) => r && { code: r.programNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `PRG-${jalaliYear()}-${String(n).padStart(3, "0")}`,
+  );
+
+export const nextEnrollmentNo = () =>
+  maxBasedNext(
+    (c) => db.programEnrollment.findUnique({ where: { enrollmentNo: c }, select: { id: true } }),
+    db.programEnrollment.findFirst({ orderBy: { enrollmentNo: "desc" }, select: { enrollmentNo: true } }).then((r) => r && { code: r.enrollmentNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `ENR-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextCertificateNo = () =>
+  maxBasedNext(
+    (c) => db.programEnrollment.findUnique({ where: { certificateNo: c }, select: { id: true } }),
+    db.programEnrollment.findFirst({ where: { certificateNo: { not: null } }, orderBy: { certificateNo: "desc" }, select: { certificateNo: true } }).then((r) => (r?.certificateNo ? { code: r.certificateNo } : null)),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `CRT-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextWorkshopNo = () =>
+  maxBasedNext(
+    (c) => db.productionWorkshop.findUnique({ where: { workshopNo: c }, select: { id: true } }),
+    db.productionWorkshop.findFirst({ orderBy: { workshopNo: "desc" }, select: { workshopNo: true } }).then((r) => r && { code: r.workshopNo }),
+    (c) => Number.parseInt(c.split("-")[1]!, 10),
+    (n) => `WSH-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextWorkOrderNo = () =>
+  maxBasedNext(
+    (c) => db.workOrder.findUnique({ where: { workOrderNo: c }, select: { id: true } }),
+    db.workOrder.findFirst({ orderBy: { workOrderNo: "desc" }, select: { workOrderNo: true } }).then((r) => r && { code: r.workOrderNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `WO-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextTaskNo = () =>
+  maxBasedNext(
+    (c) => db.productionTask.findUnique({ where: { taskNo: c }, select: { id: true } }),
+    db.productionTask.findFirst({ orderBy: { taskNo: "desc" }, select: { taskNo: true } }).then((r) => r && { code: r.taskNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `PTK-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextProductNo = () =>
+  maxBasedNext(
+    (c) => db.product.findUnique({ where: { productNo: c }, select: { id: true } }),
+    db.product.findFirst({ orderBy: { productNo: "desc" }, select: { productNo: true } }).then((r) => r && { code: r.productNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `PRD-${jalaliYear()}-${String(n).padStart(5, "0")}`,
+  );
+
+export const nextOrderNo = () =>
+  maxBasedNext(
+    (c) => db.order.findUnique({ where: { orderNo: c }, select: { id: true } }),
+    db.order.findFirst({ orderBy: { orderNo: "desc" }, select: { orderNo: true } }).then((r) => r && { code: r.orderNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `SO-${jalaliYear()}-${String(n).padStart(5, "0")}`,
+  );
+
+export const nextReturnNo = () =>
+  maxBasedNext(
+    (c) => db.returnRequest.findUnique({ where: { returnNo: c }, select: { id: true } }),
+    db.returnRequest.findFirst({ orderBy: { returnNo: "desc" }, select: { returnNo: true } }).then((r) => r && { code: r.returnNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `RET-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextShipmentNo = () =>
+  maxBasedNext(
+    (c) => db.shipment.findUnique({ where: { shipmentNo: c }, select: { id: true } }),
+    db.shipment.findFirst({ orderBy: { shipmentNo: "desc" }, select: { shipmentNo: true } }).then((r) => r && { code: r.shipmentNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `SHP-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextInvoiceNo = () =>
+  maxBasedNext(
+    (c) => db.orderInvoice.findUnique({ where: { invoiceNo: c }, select: { id: true } }),
+    db.orderInvoice.findFirst({ orderBy: { invoiceNo: "desc" }, select: { invoiceNo: true } }).then((r) => r && { code: r.invoiceNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `INV-${jalaliYear()}-${String(n).padStart(5, "0")}`,
+  );
+
+export const nextPolicyNo = () =>
+  maxBasedNext(
+    (c) => db.revenueSharePolicy.findUnique({ where: { policyNo: c }, select: { id: true } }),
+    db.revenueSharePolicy.findFirst({ orderBy: { policyNo: "desc" }, select: { policyNo: true } }).then((r) => r && { code: r.policyNo }),
+    (c) => Number.parseInt(c.split("-")[1]!, 10),
+    (n) => `RSP-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextPayoutNo = () =>
+  maxBasedNext(
+    (c) => db.producerPayout.findUnique({ where: { payoutNo: c }, select: { id: true } }),
+    db.producerPayout.findFirst({ orderBy: { payoutNo: "desc" }, select: { payoutNo: true } }).then((r) => r && { code: r.payoutNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `PYT-${jalaliYear()}-${String(n).padStart(4, "0")}`,
+  );
+
+export const nextStockOpNo = () =>
+  maxBasedNext(
+    (c) => db.stockOperation.findUnique({ where: { opNo: c }, select: { id: true } }),
+    db.stockOperation.findFirst({ orderBy: { opNo: "desc" }, select: { opNo: true } }).then((r) => r && { code: r.opNo }),
+    (c) => Number.parseInt(c.split("-")[2]!, 10),
+    (n) => `STO-${jalaliYear()}-${String(n).padStart(5, "0")}`,
+  );
+
+export const nextProducerNo = () =>
+  maxBasedNext(
+    (c) => db.producer.findUnique({ where: { producerNo: c }, select: { id: true } }),
+    db.producer.findFirst({ orderBy: { producerNo: "desc" }, select: { producerNo: true } }).then((r) => r && { code: r.producerNo }),
+    (c) => Number.parseInt(c.split("-")[1]!, 10),
+    (n) => `PRC-${String(n).padStart(4, "0")}`,
+  );

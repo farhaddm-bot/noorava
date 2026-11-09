@@ -19,7 +19,7 @@ export const POST = route(async (req, ctx) => {
   const { authority } = (await ctx.params) as { authority: string };
   const tx = await db.paymentTransaction.findUnique({
     where: { authority },
-    select: { gateway: true, status: true, amountToman: true },
+    select: { gateway: true, status: true, amountToman: true, subjectType: true, order: { select: { orderNo: true } }, donation: { select: { donationNo: true } } },
   });
   if (!tx) throw errors.notFound("Transaction not found");
   if (tx.gateway !== SANDBOX_GATEWAY) throw errors.notFound("Transaction not found");
@@ -42,5 +42,9 @@ export const POST = route(async (req, ctx) => {
     userAgent: getUserAgent(req),
     requestId: req.headers.get("x-request-id") ?? "",
   });
-  return ok({ ...result, redirect: `/donate/result?authority=${encodeURIComponent(authority)}` }, req);
+  // Subject-aware redirect: shop orders land on their own result page.
+  const redirect = result.subjectType === "order" && result.orderNo
+    ? `/shop/orders/${encodeURIComponent(result.orderNo)}?paid=1`
+    : `/donate/result?authority=${encodeURIComponent(authority)}`;
+  return ok({ ...result, redirect }, req);
 });

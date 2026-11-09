@@ -108,3 +108,27 @@ These existing public-site concepts become first-class platform entities:
 - **Working hours:** شنبه تا پنجشنبه، ۸ صبح تا ۵ عصر
 - **Brand:** teal `#0f766e` (primary), amber `#92400e` (accent), Vazirmatn font (local woff2),
   RTL, rounded-2xl cards (see TECHNICAL_ASSESSMENT §5)
+
+## Stage 4 additions
+
+| Term | FA | Definition |
+|---|---|---|
+| Empowerment Program | برنامه توانمندسازی | Skill/economic-independence program for beneficiaries in 7 categories (آموزش حرفه‌ای، صنایع دستی، تولید خانگی، اشتغال، کارآفرینی، حمایت تجهیزی، توسعه کسب‌وکار). |
+| Enrollment | ثبت‌نام برنامه | A beneficiary's participation record with attendance, skills, assessments, certificate and employment outcome. |
+| Production Workshop | کارگاه تولید | Physical workshop where supported beneficiaries produce goods. |
+| Work Order | دستور کار | Planned production run for a product with target quantity, tasks, QC and costs. |
+| Production Task | تکلیف تولید | A unit of work assigned to one producer with instructions and review workflow. |
+| Producer (همراه تولیدگر) | تولیدگر | A beneficiary with production capability; revenue-share recipient; optional scoped portal account. |
+| Product | محصول | Catalog item (physical / handmade / made-to-order / limited-stock) with SKU, price, images and publication status. |
+| Variant / Bundle | تنوع / بسته محصول | Alternative SKU of a product / product composed of component products. |
+| Revenue-Share Policy | سیاست سهیم‌سازی | Versioned percentage split (producer/foundation/production expense/other) resolved per product; sales snapshot it. |
+| Producer Entitlement | سهم تولیدگر | Per-line producer earning with lifecycle pending→approved→payable→paid (reversed/adjusted on refunds). |
+| Producer Ledger | دفتر درآمد تولیدگر | Append-only signed ledger (earning/payout/adjustment/reversal) — balances are Σ rows, never overwritten. |
+| Payout | تسویه | Approved batch payment of payable earnings to a producer (creator ≠ approver). |
+| Order | سفارش | Customer purchase with the 12-state lifecycle from pending_payment to completed/refunded. |
+| Reservation | رزرو موجودی | Atomic stock hold during the payment window; consumed at shipment, released on cancel/expiry. |
+| Stock Movement | گردش انبار | Append-only inventory ledger row (receipt/issue/transfer/adjustment/sale/sale_return/production). |
+| Shipment | مرسوله | Carrier dispatch with tracking number; status mirrors onto the order lifecycle. |
+| Return Request | درخواست مرجوعی | Customer-initiated return: requested→approved→received (restock)→refunded (earning reversal). |
+| Invoice | فاکتور | Auto-issued order invoice `INV-1405-#####` on payment verification. |
+| Storefront | فروشگاه | The real shop at `/shop` integrated with the public site (replaces the simulated mirror section). |

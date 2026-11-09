@@ -101,7 +101,7 @@ export default async function AccountPage() {
           {formatJalali(new Date(), { withTime: true, withWeekday: true, monthName: true })}
           <div className="mt-3 rounded-xl bg-muted/60 p-3 text-xs leading-relaxed">
             <HeartHandshake className="mb-1 h-4 w-4 text-brand-accent" />
-            برای کمک آنلاین به صفحهٔ <a href="/donate" className="text-primary hover:underline">کمک مالی</a> مراجعه کنید؛ «سفارش‌های من» با ماژول فروشگاه (مرحله ۶) اضافه می‌شود.
+            برای کمک آنلاین به صفحهٔ <a href="/donate" className="text-primary hover:underline">کمک مالی</a> و برای خرید از فروشگاه دست‌ساز به <a href="/shop" className="text-primary hover:underline">فروشگاه</a> یا <a href="/account/orders" className="text-primary hover:underline">«سفارش‌های من»</a> مراجعه کنید.
           </div>
         </CardContent>
       </Card>

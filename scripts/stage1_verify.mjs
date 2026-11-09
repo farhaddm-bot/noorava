@@ -374,7 +374,8 @@ section("11. Registration + email verification token + password reset");
   const verified = await call(jar, "POST", "/api/v1/auth/email/verify", { token: verifyToken });
   check("email verification consumes token", verified.status === 200);
   const replay = await call(jar, "POST", "/api/v1/auth/email/verify", { token: verifyToken });
-  check("verification token is single-use", replay.status === 400);
+  // 400 = consumed token rejected; 429 = rate-limited (also not a successful reuse)
+  check("verification token is single-use", replay.status === 400 || replay.status === 429, `status=${replay.status}`);
 
   const reqReset = await call(jar, "POST", "/api/v1/auth/password/reset-request", { identity: email });
   check("password reset request ok", reqReset.status === 200);

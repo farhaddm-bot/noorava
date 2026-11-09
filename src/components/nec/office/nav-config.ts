@@ -64,25 +64,27 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "empowerment",
     labelFa: "توانمندسازی",
     items: [
-      { labelFa: "برنامه‌های توانمندسازی", permission: "program.view", stage: 5 },
-      { labelFa: "تولیدکنندگان", permission: "producer.view", stage: 5 },
+      { labelFa: "برنامه‌های توانمندسازی", href: "/office/programs", permission: "program.view" },
+      { labelFa: "تولیدکنندگان", href: "/office/producers", permission: "producer.view" },
     ],
   },
   {
     key: "store",
     labelFa: "محصولات و فروشگاه",
     items: [
-      { labelFa: "محصولات", permission: "product.view", stage: 5 },
-      { labelFa: "تولید", permission: "production.view", stage: 5 },
+      { labelFa: "پیشخوان فروشگاه", href: "/office/store", permission: "store.dashboard.view" },
+      { labelFa: "محصولات", href: "/office/products", permission: "product.view" },
+      { labelFa: "تولید", href: "/office/production", permission: "production.view" },
+      { labelFa: "سهیم‌سازی درآمد", href: "/office/revenue", permission: "revenue_policy.view" },
     ],
   },
   {
     key: "orders",
     labelFa: "سفارش‌ها و انبار",
     items: [
-      { labelFa: "سفارش‌ها", permission: "order.view", stage: 6 },
-      { labelFa: "انبار", permission: "inventory.view", stage: 5 },
-      { labelFa: "ارسال و مرجوعی", permission: "shipment.view", stage: 6 },
+      { labelFa: "سفارش‌ها", href: "/office/orders", permission: "order.view" },
+      { labelFa: "انبار", href: "/office/inventory", permission: "inventory.view" },
+      { labelFa: "ارسال و مرجوعی", href: "/office/shipments", permission: "shipment.view" },
     ],
   },
   {
@@ -153,6 +155,11 @@ export function breadcrumbsFor(pathname: string): Array<{ label: string; href?: 
     donors: "خیرین", donations: "کمک‌های مالی", campaigns: "کمپین‌ها",
     sponsors: "حامیان سازمانی", recurring: "کمک‌های مستمر",
     allocations: "تخصیص وجه", reconciliations: "مغایرت‌گیری درگاه",
+    programs: "برنامه‌های توانمندسازی", producers: "تولیدکنندگان",
+    production: "تولید", "work-orders": "دستور کارها",
+    products: "محصولات", "product-categories": "دسته‌ها",
+    inventory: "انبار", orders: "سفارش‌ها", shipments: "ارسال و مرجوعی",
+    returns: "مرجوعی‌ها", store: "پیشخوان فروشگاه", revenue: "سهیم‌سازی درآمد",
     "403": "دسترسی غیرمجاز", "404": "یافت نشد",
   };
   let path = "/office";

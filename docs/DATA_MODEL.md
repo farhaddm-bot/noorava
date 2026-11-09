@@ -853,3 +853,58 @@ erDiagram
 (application-enforced, audited) consistent with the Stage 2 actor-column convention;
 `SupportCase.collectedAmountToman` is now maintained by the allocation recompute (Stage 2
 deferred note resolved).
+
+---
+
+## 12. Physical Schema — M005 (Stage 4, implemented)
+
+> Migration `m005_empowerment_commerce`. STAGE 4 scope: empowerment programs &
+> participants, production workshops/orders/tasks/QC, product catalog, producers,
+> revenue share (versioned policies + immutable producer ledger), orders/returns/
+> invoices, shipments, warehouses/inventory with reservations. Rules per D-020…D-024.
+
+**Modified (1):** `PaymentTransaction` — `donationId` is now optional; added
+`subjectType ("donation" | "order")` and `orderId` (D-020). Donation and checkout
+idempotency keys are namespaced by subject.
+
+**New models (28):**
+
+| Model | Notes |
+|---|---|
+| `EmpowermentProgram` | programNo `PRG-1405-###`; category via `program_category` lookup (vocational_training, handicrafts, home_production, employment, entrepreneurship, equipment_support, business_development); objectives/audience/eligibility, capacity, budgetToman; 6-status lifecycle (draft/active/paused/completed/cancelled/archived) |
+| `ProgramTrainer` / `ProgramDocument` | trainers (name+field, optional user link); private-storage documents (never public URLs) |
+| `ProgramEnrollment` | enrollmentNo `ENR-1405-####`; UQ(programId, beneficiaryId); status enrolled/active/completed/dropped/expelled; progressPercent; employmentOutcome (referred/interviewed/employed/self_employed); productionCapability; certificateNo `CRT-1405-####` (UQ, one per enrollment, completion-gated) |
+| `EnrollmentAttendance` | UQ(enrollmentId, sessionOn); present/absent/excused/late |
+| `ParticipantSkill` / `ParticipantAssessment` / `ParticipantFollowUp` | skills (level basic/intermediate/advanced); assessments entry/midterm/final/practical with score/result; follow-ups open/done |
+| `ProductionWorkshop` | workshopNo `WSH-####`, supervisor, capacity, active/inactive |
+| `WorkOrder` | workOrderNo `WO-1405-####`; targetQty/producedQty; 6-status lifecycle incl. `quality_hold`; materialCostToman/otherCostToman (unit cost derived at finished-goods registration) |
+| `ProductionTask` | taskNo `PTK-1405-####`; producer + quantity + instructions; status assigned/in_progress/submitted/approved/rejected/cancelled; progressPercent; producer-side submit, office-side review |
+| `QualityInspection` | workOrderId/taskId; result pass/fail/rework; passedQty/rejectedQty; fail/rework → `quality_hold` |
+| `ProductCategory` | slug UQ; seeded with the site's 10 shop categories |
+| `Product` | productNo `PRD-1405-#####`; slug/sku UQ; kind physical/handmade/made_to_order/limited_stock; priceToman/compareAtPriceToman/costToman; specsJson/imagesJson (`/uploads/products`, magic-byte sniffed)/bulkPricingJson; status draft/published/archived with **publish SoD: last editor cannot publish**; trackInventory (made_to_order ⇒ false), leadTimeDays |
+| `ProductVariant` | sku UQ, priceDeltaToman; variant-level SKUs (inventory v1 stays at product level) |
+| `ProductBundleComponent` | UQ(bundleProductId, componentProductId) with quantity |
+| `Producer` | producerNo `PRC-####` over registry Person (usually a supported beneficiary); workshop link; portalEnabled + userId (portal account) — access = `UserRole(PRODUCER, scopeType="producer", scopeId=producer.id)`, mirroring sponsor reps |
+| `RevenueSharePolicy` | policyNo `RSP-####`; scopeType global/category/product/producer; linesJson must sum to 100%; **versioned & immutable once used** — edits create version+1 and flip isActive (D-021) |
+| `ProducerEntitlement` | UQ(orderItemId); producer share per sold line; snapshots basisAmountToman + percentSnapshotJson + policyId/policyVersion; status pending/approved/payable/paid/reversed/adjusted |
+| `ProducerEntitlementEvent` | append-only transition history (fromStatus/toStatus/note/actor) |
+| `ProducerLedgerEntry` | **append-only SIGNED ledger (D-022)**: earning(+)/payout(−)/adjustment(±)/reversal(−); statements = Σ rows; balances never overwritten |
+| `ProducerPayout` | payoutNo `PYT-1405-####`; entitlementIdsJson snapshot; status pending_approval/approved/paid/cancelled; requestedById ≠ approvedById (SoD); pay writes the negative ledger entry |
+| `Order` | orderNo `SO-1405-#####`; 12-state lifecycle (ORDER_WORKFLOW); address snapshot; shippingMethodId; items/shipping/total Toman; paidAt/completedAt/cancelledAt; channel public_site/office |
+| `OrderItem` | product/variant snapshot (name/sku/price); producerId for entitlements; fulfillStatus for partial fulfillment; returnedQty |
+| `OrderStatusHistory` | append-only fromStatus→toStatus with actor (null = system/payment callback) |
+| `OrderInvoice` | invoiceNo `INV-1405-#####`, UQ orderId, auto-issued on payment |
+| `ReturnRequest` | returnNo `RET-1405-####`; linesJson [{orderItemId, qty}]; requested→approved→received→refunded (or rejected); refund via gatewayReference; received posts `sale_return` movements; refund reverses entitlements |
+| `ShippingMethod` | code UQ; provider manual/post/tipax/other (D-024 seam); base/perKg cost + freeOverToman |
+| `Shipment` / `ShipmentEvent` | shipmentNo `SHP-1405-####`; trackingNumber/carrierCode; status created/label_printed/in_transit/delivered/failed/returned; events append-only; delivery mirrors onto the order lifecycle |
+| `Warehouse` / `StorageLocation` | warehouse code UQ; optional storage locations |
+| `InventoryItem` | sku UQ; kind raw_material/finished_good; unitCostToman (moving average); reorderPoint; links productId/variantId |
+| `InventoryBalance` | UQ(itemId, warehouseId); qtyOnHand + qtyReserved — **transactionally-maintained aggregate, never the source of truth** (D-023) |
+| `StockMovement` | append-only: signed qty + balanceAfter; movementType receipt/issue/transfer_in/transfer_out/adjustment/sale/sale_return/production_consumption/production_output; refType/refId |
+| `StockOperation` / `StockOperationLine` | office ops STO-1405-##### (receipt/issue/transfer/adjustment) that fan out into movements |
+| `StockReservation` | per order line; status active/consumed/released; expiresAt = payment TTL; atomic conditional update guards the promise |
+
+**Integrity rules (owner STAGE 4):** percentages are never hardcoded (D-021); producer
+balances are never overwritten (D-022); negative stock impossible unless
+`inventory.allow_negative_stock=true` (D-023); an order becomes `paid` only through the
+verified gateway callback (D-018/D-020).

@@ -345,3 +345,39 @@ can never satisfy an office permission code, and vice versa (portal-scoped token
 - Adding a permission code = code (registry) + seed + matrix row here + tests — one PR.
 - Role changes on `SUPER_ADMIN` require a second SUPER_ADMIN or are logged for the
   Auditor's review queue (compensating control while the team is small).
+
+## 8. Stage 4 additions (implemented)
+
+**New permissions:** `certificate.issue` (program), `revenue_policy.view/manage` (finance),
+`producer.entitlement.approve`, `producer.payout.create`, `producer.payout.approve`
+(finance/CEO SoD), `store.dashboard.view` (order family); public:
+`producer.own.view`, `producer.own.task.manage`.
+
+**Role set changes:**
+
+| Role | Stage 4 additions |
+|---|---|
+| `CEO` | `producer.entitlement.approve`, `producer.payout.approve`, `revenue_policy.manage`, `store.dashboard.view`, `certificate.issue` |
+| `FINANCE_MANAGER` | `producer.entitlement.approve`, `producer.payout.create`, `revenue_policy.view` |
+| `OPERATIONS_MANAGER` | `certificate.issue` |
+| `SOCIAL_WORK_MANAGER` | `certificate.issue` |
+| `EMPOWERMENT_MANAGER` | `production.view/manage`, `certificate.issue`, `inventory.view` |
+| `STORE_MANAGER` | `store.dashboard.view`, `revenue_policy.view` |
+| `PRODUCT_MANAGER` | `revenue_policy.view/manage` |
+| `AUDITOR` | `revenue_policy.view`, `store.dashboard.view` (read-only kept) |
+| `SUPER_ADMIN` | `revenue_policy.view`, `store.dashboard.view` |
+| **`PRODUCER` (public, new)** | `account.own.view`, `producer.own.view`, `producer.own.task.manage`, `order.own.view` — portal scope = `UserRole(PRODUCER, scopeType="producer", scopeId=producer.id)` + `producers.portal_enabled` switch |
+
+**SoD pairs added (§6):**
+
+| Action | May do | Must NOT also do |
+|---|---|---|
+| Product publish | CEO (or holder of `product.publish`) | be the product's last editor |
+| Payout approve/pay | CEO (L2 of producer payouts) | have created the payout batch |
+| Producer earning approval | FINANCE_MANAGER / CEO | — (state machine: pending→approved→payable, blocked by open returns) |
+| Producer portal grant | STORE_MANAGER / EMPOWERMENT_MANAGER (`producer.manage`) | — (token is one-time, shown once) |
+
+**Producer data isolation:** every producer-portal query filters by the actor's
+`producer` scope ids; foreign tasks/earnings/products are unreachable (verified in
+`stage4_verify.mjs` §9). Revoking the scoped `UserRole` (or the global
+`producers.portal_enabled` switch) kills portal access immediately.

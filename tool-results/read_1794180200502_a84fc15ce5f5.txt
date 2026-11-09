@@ -1,0 +1,975 @@
+     1→/*!
+     2→ * help-methods.js — v1.2.0
+     3→ * موسسه خیریه نور احسان فاطمی — بخش «روش‌های کمک» و مودال‌های مشارکت
+     4→ * ------------------------------------------------------------------
+     5→ * پنج روش کمک: کمک تخصصی، اهدای کالا، صدقه، فطریه و کفاره، قلک صدقه
+     6→ * - سکشن پس از هایدرِ ری‌اکت (hydration) به صفحه اضافه می‌شود
+     7→ *   (بین «نظرات خیرین» و بخش حامی‌گری ماهانه) — بدون دست‌زدن به DOM ری‌اکت
+     8→ * - صدقه و فطریه/کفاره از «همان درگاه پرداخت سایت» استفاده می‌کنند
+     9→ *   (از طریق window.__NEC_PAY که در چانک سایت پچ شده است)
+    10→ * - سایر فرم‌ها ثبت محلی + کد پیگیری + ارسال خلاصه با واتساپ/تماس
+    11→ * - درخواست‌ها در localStorage (کلید nec-help-requests-v1) نگه‌داری می‌شوند
+    12→ * ------------------------------------------------------------------
+    13→ */
+    14→(function () {
+    15→  'use strict';
+    16→  if (window.__hmLoaded) return;
+    17→  window.__hmLoaded = true;
+    18→
+    19→  var VERSION = '1.2.0';
+    20→  var PHONE_FA = '۰۹۳۸۲۲۱۲۱۹۷';
+    21→  var PHONE = '09382212197';          // از فوتر سایت
+    22→  var PHONE_INTL = '989382212197';    // برای wa.me
+    23→  var LS_KEY = 'nec-help-requests-v1';
+    24→
+    25→  /* ================= ابزارها ================= */
+    26→  function $(s, c) { return (c || document).querySelector(s); }
+    27→  function $$(s, c) { return Array.prototype.slice.call((c || document).querySelectorAll(s)); }
+    28→  function fa(n) { return String(n).replace(/[0-9]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[+d]; }); }
+    29→  function en(s) {
+    30→    return String(s == null ? '' : s)
+    31→      .replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); })
+    32→      .replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); });
+    33→  }
+    34→  function money(n) { try { return Number(n).toLocaleString('fa-IR'); } catch (e) { return fa(n); } }
+    35→  function esc(s) {
+    36→    return String(s == null ? '' : s)
+    37→      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    38→      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    39→  }
+    40→  function uid() {
+    41→    var d = new Date();
+    42→    var jy = d.getFullYear() % 100;
+    43→    var p = function (x) { return (x < 10 ? '0' : '') + x; };
+    44→    var r = '';
+    45→    var CH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    46→    for (var i = 0; i < 4; i++) r += CH[Math.floor(Math.random() * CH.length)];
+    47→    return 'NEC-' + p(jy) + p(d.getMonth() + 1) + p(d.getDate()) + '-' + r;
+    48→  }
+    49→  function loadRecs() {
+    50→    try { return JSON.parse(localStorage.getItem(LS_KEY) || '[]'); } catch (e) { return []; }
+    51→  }
+    52→  function saveRecord(rec) {
+    53→    try {
+    54→      var a = loadRecs();
+    55→      rec.at = new Date().toISOString();
+    56→      rec.v = VERSION;
+    57→      a.push(rec);
+    58→      if (a.length > 60) a = a.slice(-60);
+    59→      localStorage.setItem(LS_KEY, JSON.stringify(a));
+    60→    } catch (e) { /* حالت خصوصی مرورگر */ }
+    61→  }
+    62→
+    63→  var ICONS = {
+    64→    skill: '<path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>',
+    65→    goods: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 8.7 5 8.7-5"/>',
+    66→    sadaqah: '<path d="M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17"/><path d="m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 16 6 6"/><circle cx="16" cy="7" r="2"/><circle cx="19.5" cy="11.5" r="2"/>',
+    67→    fitr: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
+    68→    bank: '<path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z"/><path d="M2 9v1c0 1.1.9 2 2 2h1"/><circle cx="16" cy="11" r="1"/>',
+    69→    spark: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
+    70→    arrow: '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
+    71→    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    72→    check: '<path d="M20 6 9 17l-5-5"/>',
+    73→    alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+    74→    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    75→    wa: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+    76→    tel: '<path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/>'
+    77→  };
+    78→  function svg(name, extra) {
+    79→    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' + (extra || '') + '>' + ICONS[name] + '</svg>';
+    80→  }
+    81→
+    82→  /* ================= تعریف روش‌های کمک ================= */
+    83→  var CARDS = [
+    84→    {
+    85→      id: 'skill', v: 'teal', tag: 'وقت و مهارت',
+    86→      title: 'کمک تخصصی',
+    87→      desc: 'پزشک هستید یا نجار؟ معلم، مشاور یا خیاط؟ تخصص خود را ثبت کنید تا در قالب ویزیت رایگان، آموزش یا خدمت حرفه‌ای به خانواده‌های تحت پوشش برسد.',
+    88→      cta: 'ثبت تخصص', free: 'حضوری یا دورکاری', icon: 'skill',
+    89→      mtitle: 'تخصص و وقت آزاد شما، دستِ نیازمند می‌شود'
+    90→    },
+    91→    {
+    92→      id: 'goods', v: 'sky', tag: 'کمک غیرنقدی',
+    93→      title: 'اهدای کالا',
+    94→      desc: 'لباس، وسایل منزل و آشپزخانه، تجهیزات الکترونیکی یا هر کالای سالمِ اضافی خانه‌تان را اهدا کنید؛ پیک خیریه از درب منزل دریافت می‌کند.',
+    95→      cta: 'اهدای کالا', free: 'دریافت از درب منزل', icon: 'goods',
+    96→      mtitle: 'کالای سالمِ اضافی خانه، نیاز یک خانوار'
+    97→    },
+    98→    {
+    99→      id: 'sadaqah', v: 'emerald', tag: 'کمک مالی مستمر',
+   100→      title: 'صدقه',
+   101→      desc: 'روزانه، هفتگی یا ماهانه، با هر مبلغی و با نیّت دلخواه؛ پرداخت آنلاین از درگاه موسسه و رسید رسمی پیامکی.',
+   102→      cta: 'پرداخت صدقه', free: 'رسید رسمی پیامکی', icon: 'sadaqah',
+   103→      mtitle: 'با هر مبلغ، مستمر یا یک‌باره'
+   104→    },
+   105→    {
+   106→      id: 'fitr', v: 'amber', tag: 'واجبات مالی',
+   107→      title: 'فطریه و کفاره',
+   108→      desc: 'فطریه، کفاره روزه و نذر را بر اساس تعداد نفرات محاسبه کنید و آنلاین بپردازید؛ مبلغ هر نفر طبق نظر مرجع تقلید شما قابل تنظیم است.',
+   109→      cta: 'محاسبه و پرداخت', free: 'محاسبهٔ خودکار', icon: 'fitr',
+   110→      mtitle: 'فطریه، کفاره و نذر — آنلاین و حساب‌شده'
+   111→    },
+   112→    {
+   113→      id: 'bank', v: 'rose', tag: 'پس‌انداز خرد',
+   114→      title: 'قلک صدقه',
+   115→      desc: 'قلک صدقه خیریه را در خانه یا مغازه بگذارید؛ خرده‌پول‌های روزانه را بریزید و وقتی پر شد خبر بدهید تا برای جمع‌آوری برویم.',
+   116→      cta: 'درخواست قلک', free: 'تحویل و جمع‌آوری رایگان', icon: 'bank',
+   117→      mtitle: 'قلک صدقه برای خانه‌ها و مغازه‌ها'
+   118→    }
+   119→  ];
+   120→
+   121→  var VARS = {
+   122→    teal:    { c: '#0f766e', cl: '#99f6e4', tint: '#f0fdfa' },
+   123→    sky:     { c: '#0369a1', cl: '#bae6fd', tint: '#f0f9ff' },
+   124→    emerald: { c: '#047857', cl: '#a7f3d0', tint: '#ecfdf5' },
+   125→    amber:   { c: '#b45309', cl: '#fde68a', tint: '#fffbeb' },
+   126→    rose:    { c: '#be123c', cl: '#fecdd3', tint: '#fff1f2' }
+   127→  };
+   128→
+   129→  var SKILLS = ['پزشک و کادر درمان', 'پرستار و مراقبت', 'داروساز', 'آموزش و تدریس', 'مشاور خانواده و روانشناس', 'نجار و صنایع چوب', 'برق و تأسیسات', 'ساختمان و بنّایی', 'خیاط و پوشاک', 'آشپز و پخت غذای نذری', 'گرافیک و تولید محتوا', 'حقوقی و وکالت', 'IT و کامپیوتر', 'رانندگی و حمل‌ونقل', 'آرایشگری و زیبایی', 'سایر تخصص'];
+   130→
+   131→  var GOOD_TYPES = ['پوشاک', 'وسایل منزل و آشپزخانه', 'لوازم برقی و الکترونیکی', 'اسباب‌بازی', 'کتاب و لوازم‌تحریر', 'مواد غذایی بسته‌بندی‌شده', 'وسایل سلامت و توان‌بخشی', 'سایر'];
+   132→
+   133→  var TIMES = ['صبح', 'ظهر', 'عصر', 'هر زمان'];
+   134→
+   135→  var MODALS = {
+   136→    skill: {
+   137→      pay: false,
+   138→      fields: [
+   139→        { t: 'row', f: [
+   140→          { t: 'text', k: 'name', lab: 'نام و نام خانوادگی', req: true, ph: 'مثلاً زهرا محمدی' },
+   141→          { t: 'tel', k: 'phone', lab: 'شماره موبایل', req: true, ph: '09xxxxxxxxx' }
+   142→        ] },
+   143→        { t: 'sel', k: 'skill', lab: 'حوزه تخصص', req: true, opts: SKILLS },
+   144→        { t: 'ta', k: 'desc', lab: 'توضیح کوتاه دربارهٔ کمک تخصصی شما', req: true, ph: 'مثلاً: پزشک عمومی هستم و می‌توانم ماهی ۱۰ ویزیت رایگان در مطب یا به‌صورت اعزام انجام دهم.' },
+   145→        { t: 'chips', k: 'period', lab: 'دورهٔ کمک', opts: ['هفتگی', 'ماهانه', 'موردی / فصلی'], def: 'ماهانه' },
+   146→        { t: 'row', f: [
+   147→          { t: 'text', k: 'city', lab: 'شهر / منطقه', req: true, ph: 'مثلاً تهران — منطقه ۵' },
+   148→          { t: 'sel', k: 'time', lab: 'مناسب‌ترین زمان تماس', opts: TIMES, def: 'هر زمان' }
+   149→        ] },
+   150→        { t: 'info', icon: 'info', text: 'تخصص شما پس از بررسی کارشناسان، در سامانهٔ خدمات خیریه ثبت می‌شود و برای پرونده‌های مرتبط با شما هماهنگ می‌کنیم. هیچ هزینه‌ای از شما دریافت نمی‌شود.' }
+   151→      ],
+   152→      done: {
+   153→        title: 'درخواست همکاری تخصصی ثبت شد',
+   154→        sub: 'مشخصات شما در سامانهٔ مشارکت‌های مردمی خیریه ثبت شد.',
+   155→        next: [
+   156→          'کارشناس مشارکت‌های مردمی حداکثر تا ۲ روز کاری برای هماهنگی با شما تماس می‌گیرد.',
+   157→          'تخصص شما پس از تأیید، به پرونده‌های مرتبط معرفی می‌شود.',
+   158→          'کد پیگیری را نزد خود نگه دارید و در صورت نیاز به پیگیری، به همین کد استناد کنید.'
+   159→        ]
+   160→      }
+   161→    },
+   162→    goods: {
+   163→      pay: false,
+   164→      fields: [
+   165→        { t: 'row', f: [
+   166→          { t: 'text', k: 'name', lab: 'نام و نام خانوادگی', req: true, ph: 'مثلاً رضا کریمی' },
+   167→          { t: 'tel', k: 'phone', lab: 'شماره موبایل', req: true, ph: '09xxxxxxxxx' }
+   168→        ] },
+   169→        { t: 'multi', k: 'types', lab: 'نوع کالاها (چند مورد هم می‌توانید انتخاب کنید)', req: true, opts: GOOD_TYPES },
+   170→        { t: 'ta', k: 'desc', lab: 'شرح کالاها (نوع، تعداد و شرایط)', req: true, ph: 'مثلاً: ۲ کت زنانه تمیز، یک یخچال کارکردهٔ سالم، ۵ جعبه اسباب‌بازی سالم…' },
+   171→        { t: 'chips', k: 'cond', lab: 'وضعیت کلی کالاها', opts: ['نو', 'در حد نو', 'کارکرده سالم'], def: 'در حد نو' },
+   172→        { t: 'rads', k: 'method', lab: 'نحوهٔ تحویل', opts: [
+   173→          { v: 'پیک خیریه', b: 'دریافت از درب منزل', s: 'پیک موسسه در زمان هماهنگ‌شده مراجعه می‌کند (تهران و حومه).' },
+   174→          { v: 'ارسال با پست', b: 'ارسال با پست یا تیپاکس', s: 'پس از ثبت، کد رهگیری را برای ما ارسال کنید؛ هزینهٔ پست با ما.' },
+   175→          { v: 'تحویل حضوری', b: 'تحویل حضوری در دفتر موسسه', s: 'تهران، کریم‌خان زند، خیابان خردمند شمالی، پلاک ۲۴ — روزهای کاری ۸ تا ۱۷.' }
+   176→        ], def: 'پیک خیریه' },
+   177→        { t: 'ta', k: 'address', lab: 'آدرس و زمان مناسب برای دریافت', req: true, ph: 'مثلاً: تهران، سعادت‌آباد، خیابان … — عصرها تا ۲۱', cond: function (v) { return v.method === 'پیک خیریه'; } },
+   178→        { t: 'sel', k: 'time', lab: 'مناسب‌ترین زمان تماس', opts: TIMES, def: 'هر زمان' },
+   179→        { t: 'info', icon: 'info', text: 'کالاهای سالم و قابل استفاده پس از بازبینی، به خانوارهای تحت پوشش می‌رسد؛ مابقی به‌صورت مسئولانه بازیافت یا در فروشگاه خیریه به فروش می‌رسد و حاصلش خرج مددجویان می‌شود.' }
+   180→      ],
+   181→      done: {
+   182→        title: 'درخواست اهدای کالا ثبت شد',
+   183→        sub: 'فهرست کالاهای شما به واحد دریافت کمک‌های غیرنقدی اعلام شد.',
+   184→        next: [
+   185→          'برای هماهنگی زمان دریافت (یا راهنمای ارسال با پست) با شما تماس می‌گیریم.',
+   186→          'لطفاً کالاها را تمیز و بسته‌بندی‌شده تا زمان دریافت نگه دارید.',
+   187→          'اگر عجله دارید، همین حالا با شمارهٔ موسسه تماس بگیرید.'
+   188→        ]
+   189→      }
+   190→    },
+   191→    sadaqah: {
+   192→      pay: true,
+   193→      fields: [
+   194→        { t: 'amt', k: 'amount', lab: 'مبلغ صدقه', req: true, presets: [50000, 100000, 250000, 500000, 1000000, 2000000], min: 10000 },
+   195→        { t: 'chips', k: 'freq', lab: 'دورهٔ پرداخت', opts: ['یک‌بار', 'روزانه', 'هفتگی', 'ماهانه'], def: 'یک‌بار' },
+   196→        { t: 'sel', k: 'intent', lab: 'نیّت صدقه', opts: ['صدقه عمومی', 'سلامتی و شفای بیمار', 'رفع حاجت و گشایش کار', 'اموات و ایصال ثواب', 'سلامتی و طول عمر', 'نذر'], def: 'صدقه عمومی' },
+   197→        { t: 'row', f: [
+   198→          { t: 'text', k: 'name', lab: 'نام و نام خانوادگی', req: true, ph: 'نام پرداخت‌کننده' },
+   199→          { t: 'tel', k: 'phone', lab: 'شماره موبایل', req: true, ph: '09xxxxxxxxx', hint: 'رسید رسمی پرداخت به این شماره پیامک می‌شود.' }
+   200→        ] },
+   201→        { t: 'info', icon: 'info', text: 'پرداخت از طریق درگاه آزمایشی سایت انجام می‌شود و هیچ مبلغ واقعی کسر نمی‌شود. در نسخهٔ نهایی، درگاه بانکی موسسه جایگزین می‌گردد.' }
+   202→      ],
+   203→      titleFn: function (v) {
+   204→        return 'صدقه ' + (v.freq && v.freq !== 'یک‌بار' ? v.freq + ' — ' : '') + (v.intent || 'عمومی');
+   205→      }
+   206→    },
+   207→    fitr: {
+   208→      pay: true,
+   209→      fields: [
+   210→        { t: 'chips', k: 'kind', lab: 'نوع پرداخت', opts: ['فطریه', 'کفاره روزه', 'نذر و حبس'], def: 'فطریه' },
+   211→        { t: 'row-3', f: [
+   212→          { t: 'step', k: 'count', lab: 'تعداد نفرات', min: 1, max: 60, def: 4,
+   213→            labelFn: function (v) { return v.kind === 'کفاره روزه' ? 'تعداد روز' : 'تعداد نفرات'; },
+   214→            hideIf: function (v) { return v.kind === 'نذر و حبس'; } },
+   215→          { t: 'amt-plain', k: 'unit', lab: 'مبلغ هر نفر (تومان)', def: 100000,
+   216→            labelFn: function (v) { return v.kind === 'کفاره روزه' ? 'مبلغ هر روز (تومان)' : (v.kind === 'نذر و حبس' ? 'مبلغ نذر (تومان)' : 'مبلغ هر نفر (تومان)'); } }
+   217→        ] },
+   218→        { t: 'total', k: 'total',
+   219→          calc: function (v) {
+   220→            var unit = Math.max(0, parseInt(en(v.unit), 10) || 0);
+   221→            if (v.kind === 'نذر و حبس') return unit;
+   222→            var c = Math.max(0, parseInt(en(v.count), 10) || 0);
+   223→            return unit * c;
+   224→          } },
+   225→        { t: 'row', f: [
+   226→          { t: 'text', k: 'name', lab: 'نام و نام خانوادگی', req: true, ph: 'نام پرداخت‌کننده' },
+   227→          { t: 'tel', k: 'phone', lab: 'شماره موبایل', req: true, ph: '09xxxxxxxxx', hint: 'رسید رسمی پرداخت به این شماره پیامک می‌شود.' }
+   228→        ] },
+   229→        { t: 'info', icon: 'info', warn: true, text: 'مبلغ پیش‌فرض صرفاً نمونه است؛ مبلغ دقیق فطریه و کفاره را طبق نظر مرجع تقلید خود وارد کنید. این مبالغ در مصارف معیّنِ همان عنوان (فطریه/کفاره/نذر) هزینه می‌شود.' }
+   230→      ],
+   231→      titleFn: function (v, total) {
+   232→        if (v.kind === 'کفاره روزه') return 'کفاره روزه — ' + fa(v.count || 0) + ' روز';
+   233→        if (v.kind === 'نذر و حبس') return 'نذر و حبس';
+   234→        return 'فطریه — ' + fa(v.count || 0) + ' نفر';
+   235→      }
+   236→    },
+   237→    bank: {
+   238→      pay: false,
+   239→      fields: [
+   240→        { t: 'row', f: [
+   241→          { t: 'text', k: 'name', lab: 'نام و نام خانوادگی', req: true, ph: 'مثلاً مریم احمدی' },
+   242→          { t: 'tel', k: 'phone', lab: 'شماره موبایل', req: true, ph: '09xxxxxxxxx' }
+   243→        ] },
+   244→        { t: 'step', k: 'count', lab: 'تعداد قلک', min: 1, max: 10, def: 1 },
+   245→        { t: 'rads', k: 'method', lab: 'نحوهٔ دریافت قلک', opts: [
+   246→          { v: 'تحویل در محل', b: 'تحویل در محل من یا محل کار', s: 'پیک موسسه قلک را رایگان تحویل می‌دهد و پس از پر شدن برای جمع‌آوری مراجعه می‌کند.' },
+   247→          { v: 'دریافت از دفتر', b: 'دریافت حضوری از دفتر موسسه', s: 'تهران، کریم‌خان زند، خیابان خردمند شمالی، پلاک ۲۴ — روزهای کاری ۸ تا ۱۷.' }
+   248→        ], def: 'تحویل در محل' },
+   249→        { t: 'ta', k: 'address', lab: 'آدرس و زمان مناسب تحویل', req: true, ph: 'مثلاً: تهران، نارمک، خیابان … — بعدازظهرها', cond: function (v) { return v.method === 'تحویل در محل'; } },
+   250→        { t: 'steps', items: [
+   251→          { b: 'درخواست قلک', s: 'همین فرم را پر کنید؛ قلک‌ها رایگان به دستتان می‌رسد.' },
+   252→          { b: 'پس‌انداز روزانه', s: 'هر روز یا هر وقت خواستید، هر مبلغی که توانستید داخل قلک بریزید.' },
+   253→          { b: 'اعلام پر شدن قلک', s: 'با شمارهٔ ' + PHONE_FA + ' تماس بگیرید یا پیام دهید.' },
+   254→          { b: 'جمع‌آوری و ثبت', s: 'پیک موسسه مراجعه می‌کند؛ مبلغ با رسید ثبت و در گزارش شفافیت می‌آید.' }
+   255→        ] },
+   256→        { t: 'info', icon: 'info', text: 'قلک‌های صدقه مهر و شماره‌گذاری‌شدهٔ موسسه هستند؛ حاصل قلک‌ها صرف امور معیّن مددجویان می‌شود و در گزارش مالی شفافیت درج می‌گردد.' }
+   257→      ],
+   258→      done: {
+   259→        title: 'درخواست قلک صدقه ثبت شد',
+   260→        sub: 'قلک‌های شما به نوبت پیک اضافه شد.',
+   261→        next: [
+   262→          'پیک موسسه برای تحویل قلک در زمان هماهنگ‌شده مراجعه می‌کند.',
+   263→          'هر وقت قلک پر شد، با شمارهٔ ' + PHONE_FA + ' تماس بگیرید تا برای جمع‌آوری برویم.',
+   264→          'مبالغ جمع‌آوری‌شده با رسید ثبت و در گزارش شفافیت مالی درج می‌شود.'
+   265→        ]
+   266→      }
+   267→    }
+   268→  };
+   269→
+   270→  /* ================= ساخت سکشن ================= */
+   271→  function buildSection() {
+   272→    var head =
+   273→      '<div class="hm-head">' +
+   274→        '<span class="hm-eyebrow">' + svg('spark') + 'علاوه بر کمک مالی</span>' +
+   275→        '<h2 class="hm-title">روش‌های <span class="hm-hl">کمک</span></h2>' +
+   276→        '<p class="hm-sub">هر کسی یک توان دارد: تخصص، کالای اضافی خانه، صدقهٔ مستمر، فطریه و کفاره یا حتی یک قلک صدقه. اینجا هر کمک، در مسیر درستِ خودش به دست افراد نیازمند می‌رسد.</p>' +
+   277→      '</div>';
+   278→
+   279→    var cards = CARDS.map(function (c) {
+   280→      return (
+   281→        '<button type="button" class="hm-card" data-v="' + c.v + '" data-hm="' + c.id + '" aria-haspopup="dialog">' +
+   282→          '<div class="hm-card-top">' +
+   283→            '<span class="hm-ico">' + svg(c.icon) + '</span>' +
+   284→            '<span class="hm-tag">' + c.tag + '</span>' +
+   285→          '</div>' +
+   286→          '<h3>' + c.title + '</h3>' +
+   287→          '<p>' + c.desc + '</p>' +
+   288→          '<div class="hm-card-foot">' +
+   289→            '<span class="hm-cta">' + c.cta + svg('arrow') + '</span>' +
+   290→            '<span class="hm-free">' + svg('check') + c.free + '</span>' +
+   291→          '</div>' +
+   292→        '</button>'
+   293→      );
+   294→    }).join('');
+   295→
+   296→    var sec = document.createElement('section');
+   297→    sec.id = 'help-methods';
+   298→    sec.className = 'py-16 md:py-24';
+   299→    sec.setAttribute('aria-labelledby', 'hm-title');
+   300→    sec.innerHTML =
+   301→      '<div class="hm-wrap">' + head +
+   302→        '<div class="hm-grid hm-pre">' + cards + '</div>' +
+   303→        '<p class="hm-note">پرداخت‌های صدقه، فطریه و کفاره از <b>درگاه پرداخت موسسه</b> انجام می‌شود و رسید رسمی پیامک می‌گردد. برای هماهنگی کمک‌های حضوری و دریافت قلک، با شمارهٔ <b dir="ltr">' + PHONE_FA + '</b> در ارتباط باشید.</p>' +
+   304→      '</div>';
+   305→
+   306→    // جای درج: قبل از بخش «حامی‌گری ماهانه» (fallback: قبل از #faq، سپس انتهای main)
+   307→    var anchor = null;
+   308→    var secs = $$('main > section');
+   309→    for (var i = 0; i < secs.length; i++) {
+   310→      if (secs[i].textContent.indexOf('حامی‌گری ماهانه') !== -1) { anchor = secs[i]; break; }
+   311→    }
+   312→    if (!anchor) anchor = $('#faq');
+   313→    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(sec, anchor);
+   314→    else {
+   315→      var main = $('main') || document.body;
+   316→      main.appendChild(sec);
+   317→    }
+   318→
+   319→    // انیمیشن ورود هنگام دیده‌شدن
+   320→    var grid = $('.hm-grid', sec);
+   321→    if ('IntersectionObserver' in window) {
+   322→      var io = new IntersectionObserver(function (es) {
+   323→        es.forEach(function (e) {
+   324→          if (e.isIntersecting) {
+   325→            grid.classList.remove('hm-pre');
+   326→            grid.classList.add('hm-in');
+   327→            io.disconnect();
+   328→          }
+   329→        });
+   330→      }, { threshold: 0.12 });
+   331→      io.observe(grid);
+   332→    } else {
+   333→      grid.classList.remove('hm-pre');
+   334→      grid.classList.add('hm-in');
+   335→    }
+   336→
+   337→    // کلیک کارت‌ها
+   338→    $$('.hm-card', sec).forEach(function (btn) {
+   339→      btn.addEventListener('click', function () { openPanel(btn.getAttribute('data-hm')); });
+   340→    });
+   341→    return sec;
+   342→  }
+   343→
+   344→  /* ================= ناوبری ================= */
+   345→  function navLinkClass(sample) {
+   346→    return (sample && sample.className) || 'rounded-lg px-3 py-2 text-sm font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-accent-foreground';
+   347→  }
+   348→  function ensureNav() {
+   349→    var navs = $$('nav');
+   350→    for (var i = 0; i < navs.length; i++) {
+   351→      try { ensureNavIn(navs[i]); } catch (e) { /* هر منو مستقل */ }
+   352→    }
+   353→  }
+   354→  function ensureNavIn(nav) {
+   355→    if (!nav || !nav.querySelector) return;
+   356→    if (nav.querySelector('a[href="#help-methods"]')) return; // قبلاً اضافه شده
+   357→    var faq = nav.querySelector('a[href="#faq"]');
+   358→    var trans = nav.querySelector('a[href="#transparency"]');
+   359→    if (!faq && !trans) return; // منوی مرتبط نیست
+   360→    var ref = trans || faq; // محل مرجع برای جای‌گذاری
+   361→    if (ref.parentNode === nav) {
+   362→      var a = document.createElement('a');
+   363→      a.href = '#help-methods';
+   364→      a.textContent = 'روش‌های کمک';
+   365→      a.className = navLinkClass(ref);
+   366→      nav.insertBefore(a, trans ? ref.nextSibling : ref);
+   367→    } else {
+   368→      // ساختار تودرتو (مثل li در فوتر): کل ظرف لینک مرجع کپی می‌شود
+   369→      var wrap = ref.parentNode.cloneNode(true);
+   370→      var links = wrap.querySelectorAll('a');
+   371→      for (var j = 1; j < links.length; j++) links[j].parentNode.removeChild(links[j]);
+   372→      var link = links[0];
+   373→      link.setAttribute('href', '#help-methods');
+   374→      link.textContent = 'روش‌های کمک';
+   375→      ref.parentNode.parentNode.insertBefore(wrap, ref.parentNode.nextSibling);
+   376→    }
+   377→  }
+   378→
+   379→  /* ================= مودال ================= */
+   380→  var overlay = null, panel = null, curId = null, vals = null, lastFocus = null;
+   381→
+   382→  function ensureOverlay() {
+   383→    if (overlay) return;
+   384→    overlay = document.createElement('div');
+   385→    overlay.className = 'hm-overlay';
+   386→    overlay.style.display = 'none';
+   387→    overlay.innerHTML = '<div class="hm-panel" role="dialog" aria-modal="true"><div class="hm-shell"></div></div>';
+   388→    document.body.appendChild(overlay);
+   389→    panel = $('.hm-panel', overlay);
+   390→
+   391→    overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) closeModal(); });
+   392→    document.addEventListener('keydown', function (e) {
+   393→      if (!overlay || overlay.style.display === 'none') return;
+   394→      if (e.key === 'Escape') { closeModal(); return; }
+   395→      if (e.key === 'Tab') trapTab(e);
+   396→    });
+   397→  }
+   398→
+   399→  function trapTab(e) {
+   400→    var f = $$('button, [href], input, select, textarea', panel).filter(function (n) {
+   401→      return !n.disabled && n.offsetParent !== null;
+   402→    });
+   403→    if (!f.length) return;
+   404→    var first = f[0], last = f[f.length - 1];
+   405→    if (e.shiftKey && document.activeElement === first) { last.focus(); e.preventDefault(); }
+   406→    else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+   407→  }
+   408→
+   409→  function openPanel(id) {
+   410→    var m = MODALS[id];
+   411→    if (!m) return;
+   412→    var card = CARDS.filter(function (c) { return c.id === id; })[0];
+   413→    ensureOverlay();
+   414→    lastFocus = document.activeElement;
+   415→    curId = id;
+   416→    vals = {};
+   417→    renderForm(card, m);
+   418→    overlay.style.display = 'flex';
+   419→    document.documentElement.classList.add('hm-lock');
+   420→    if (window.innerWidth >= 640) {
+   421→      var first = $('input, select, textarea', panel);
+   422→      if (first) setTimeout(function () { try { first.focus({ preventScroll: true }); } catch (e) {} }, 320);
+   423→    }
+   424→  }
+   425→
+   426→  function closeModal(instant) {
+   427→    if (!overlay) return;
+   428→    overlay.style.display = 'none';
+   429→    document.documentElement.classList.remove('hm-lock');
+   430→    curId = null;
+   431→    if (lastFocus && lastFocus.focus) { try { lastFocus.focus({ preventScroll: true }); } catch (e) {} }
+   432→  }
+   433→
+   434→  function shellHeadHtml(card, m) {
+   435→    return '<div class="hm-mhead">' +
+   436→      '<span class="hm-ico">' + svg(card.icon) + '</span>' +
+   437→      '<span class="hm-mtitle"><strong>' + card.title + '</strong><span>' + esc(card.mtitle) + '</span></span>' +
+   438→      '<button type="button" class="hm-x" aria-label="بستن">' + svg('x') + '</button>' +
+   439→    '</div>';
+   440→  }
+   441→
+   442→  /* ---------- رندر فرم از اسکیمای فیلدها ---------- */
+   443→  function fieldHtml(f) {
+   444→    var h = '';
+   445→    switch (f.t) {
+   446→      case 'row':
+   447→      case 'row-3':
+   448→        h += '<div class="' + (f.t === 'row' ? 'hm-row' : 'hm-row-3') + '" data-row>' + f.f.map(fieldHtml).join('') + '</div>';
+   449→        break;
+   450→      case 'text':
+   451→        h += '<div class="hm-f" data-fk="' + f.k + '"><label>' + f.lab + (f.req ? ' <span class="hm-req">*</span>' : '') + '</label>' +
+   452→             '<input type="text" data-k="' + f.k + '" placeholder="' + esc(f.ph || '') + '" autocomplete="off">' +
+   453→             errHtml() + (f.hint ? '<span class="hm-hint">' + f.hint + '</span>' : '') + '</div>';
+   454→        break;
+   455→      case 'tel':
+   456→        h += '<div class="hm-f" data-fk="' + f.k + '"><label>' + f.lab + (f.req ? ' <span class="hm-req">*</span>' : '') + '</label>' +
+   457→             '<input type="tel" dir="ltr" inputmode="tel" data-k="' + f.k + '" placeholder="' + esc(f.ph || '09xxxxxxxxx') + '" autocomplete="tel" style="text-align:right">' +
+   458→             errHtml() + (f.hint ? '<span class="hm-hint">' + f.hint + '</span>' : '') + '</div>';
+   459→        break;
+   460→      case 'ta':
+   461→        h += '<div class="hm-f" data-fk="' + f.k + '"><label>' + f.lab + (f.req ? ' <span class="hm-req">*</span>' : '') + '</label>' +
+   462→             '<textarea data-k="' + f.k + '" placeholder="' + esc(f.ph || '') + '"></textarea>' +
+   463→             errHtml() + '</div>';
+   464→        break;
+   465→      case 'sel':
+   466→        h += '<div class="hm-f" data-fk="' + f.k + '"><label>' + f.lab + (f.req ? ' <span class="hm-req">*</span>' : '') + '</label>' +
+   467→             '<select data-k="' + f.k + '">' + f.opts.map(function (o) {
+   468→               return '<option' + (o === f.def ? ' selected' : '') + '>' + o + '</option>';
+   469→             }).join('') + '</select>' + errHtml() + '</div>';
+   470→        break;
+   471→      case 'chips':
+   472→        h += '<div class="hm-f" data-fk="' + f.k + '"><span class="hm-lab">' + f.lab + (f.req ? ' <span class="hm-req">*</span>' : '') + '</span>' +
+   473→             '<div class="hm-chips" data-k="' + f.k + '">' + f.opts.map(function (o) {
+   474→               return '<button type="button" class="hm-chip" aria-pressed="' + (o === f.def ? 'true' : 'false') + '">' + o + '</button>';
+   475→             }).join('') + '</div>' + errHtml() + '</div>';
+   476→        break;
+   477→      case 'multi':
+   478→        h += '<div class="hm-f" data-fk="' + f.k + '"><span class="hm-lab">' + f.lab + (f.req ? ' <span class="hm-req">*</span>' : '') + '</span>' +
+   479→             '<div class="hm-chips" data-k="' + f.k + '">' + f.opts.map(function (o) {
+   480→               return '<button type="button" class="hm-chip" aria-pressed="false">' + o + '</button>';
+   481→             }).join('') + '</div>' + errHtml() + '</div>';
+   482→        break;
+   483→      case 'amt':
+   484→        h += '<div class="hm-f" data-fk="' + f.k + '"><span class="hm-lab">' + f.lab + (f.req ? ' <span class="hm-req">*</span>' : '') + '</span>' +
+   485→             '<div class="hm-amts">' + f.presets.map(function (p, i) {
+   486→               return '<button type="button" class="hm-amt' + (i === 1 ? ' is-on' : '') + '" data-amt="' + p + '">' + money(p) + '</button>';
+   487→             }).join('') + '</div>' +
+   488→             '<div class="hm-amt-wrap"><input type="text" inputmode="numeric" data-k="' + f.k + '" placeholder="مبلغ دلخواه" autocomplete="off"><span class="hm-unit">تومان</span></div>' +
+   489→             errHtml() + '</div>';
+   490→        break;
+   491→      case 'amt-plain':
+   492→        h += '<div class="hm-f" data-fk="' + f.k + '"><label data-lab>' + (f.labelFn ? f.labelFn(vals) : f.lab) + (f.req ? ' <span class="hm-req">*</span>' : '') + '</label>' +
+   493→             '<div class="hm-amt-wrap"><input type="text" inputmode="numeric" data-k="' + f.k + '" autocomplete="off"><span class="hm-unit">تومان</span></div>' +
+   494→             errHtml() + '</div>';
+   495→        break;
+   496→      case 'step':
+   497→        h += '<div class="hm-f" data-fk="' + f.k + '"><label data-lab>' + (f.labelFn ? f.labelFn(vals) : f.lab) + '</label>' +
+   498→             '<div class="hm-step"><button type="button" data-dec aria-label="کاهش">−</button>' +
+   499→             '<span class="hm-step-v" data-v>۰</span>' +
+   500→             '<button type="button" data-inc aria-label="افزایش">+</button></div>' + errHtml() + '</div>';
+   501→        break;
+   502→      case 'rads':
+   503→        h += '<div class="hm-f" data-fk="' + f.k + '"><span class="hm-lab">' + f.lab + (f.req ? ' <span class="hm-req">*</span>' : '') + '</span>' +
+   504→             '<div class="hm-rads" data-k="' + f.k + '">' + f.opts.map(function (o) {
+   505→               return '<div class="hm-rad' + (o.v === f.def ? ' is-on' : '') + '" role="radio" aria-checked="' + (o.v === f.def) + '" tabindex="0" data-val="' + esc(o.v) + '">' +
+   506→                 '<span class="hm-dot"></span><div><b>' + o.b + '</b><small>' + o.s + '</small></div></div>';
+   507→             }).join('') + '</div>' + errHtml() + '</div>';
+   508→        break;
+   509→      case 'info':
+   510→        h += '<div class="hm-info' + (f.warn ? ' warn' : '') + '">' + svg(f.warn ? 'alert' : 'info') + '<span>' + f.text + '</span></div>';
+   511→        break;
+   512→      case 'steps':
+   513→        h += '<div class="hm-f"><span class="hm-lab">قلک صدقه چطور کار می‌کند؟</span><div class="hm-steps">' +
+   514→             f.items.map(function (it, i) {
+   515→               return '<div class="hm-step-i"><span class="hm-n">' + fa(i + 1) + '</span><div><b>' + it.b + '</b><span>' + it.s + '</span></div></div>';
+   516→             }).join('') + '</div></div>';
+   517→        break;
+   518→      case 'total':
+   519→        h += '<div class="hm-f" data-fk="total"><div class="hm-total" data-total><span>مبلغ قابل پرداخت</span><b data-tv>۰ تومان</b></div>' + errHtml() + '</div>';
+   520→        break;
+   521→    }
+   522→    return h;
+   523→  }
+   524→  function errHtml(msg) {
+   525→    return '<span class="hm-err">' + svg('alert') + '<em style="font-style:normal">' + (msg || '') + '</em></span>';
+   526→  }
+   527→
+   528→  function renderForm(card, m) {
+   529→    var body = '';
+   530→    m.fields.forEach(function (f) { body += fieldHtml(f); });
+   531→
+   532→    var btnTxt = m.pay ? 'ادامه و پرداخت آنلاین' : card.cta;
+   533→    $('.hm-shell', panel).innerHTML =
+   534→      shellHeadHtml(card, m) +
+   535→      '<div class="hm-mbody">' + body + '</div>' +
+   536→      '<div class="hm-mfoot">' +
+   537→        '<button type="button" class="hm-go" data-go>' + btnTxt + '</button>' +
+   538→        '<p class="hm-gosub">' + (m.pay
+   539→          ? 'پرداخت امن از درگاه موسسه — رسید رسمی پیامک می‌شود'
+   540→          : 'ثبت درخواست کمتر از یک دقیقه — کارشناسان ما با شما تماس می‌گیرند') + '</p>' +
+   541→      '</div>';
+   542→
+   543→    applyVariant(card);
+   544→    // مقداردهی اولیه (پیش از بایند تا استپرها مقدار درست بگیرند)
+   545→    m.fields.forEach(function (f) { initField(f); });
+   546→    bindForm(card, m);
+   547→    refreshTotal(m);
+   548→    refreshCond(m);
+   549→
+   550→    $('.hm-x', panel).addEventListener('click', function () { closeModal(); });
+   551→    $('[data-go]', panel).addEventListener('click', function () { onSubmit(card, m); });
+   552→  }
+   553→
+   554→  function applyVariant(card) {
+   555→    var v = VARS[card.v] || VARS.teal;
+   556→    panel.setAttribute('data-v', card.v);
+   557→    panel.style.setProperty('--hm-c', v.c);
+   558→    panel.style.setProperty('--hm-cl', v.cl);
+   559→    panel.style.setProperty('--hm-tint', v.tint);
+   560→  }
+   561→
+   562→  function initField(f) {
+   563→    if (f.t === 'row' || f.t === 'row-3') { f.f.forEach(initField); return; }
+   564→    if (f.k) {
+   565→      if (f.t === 'chips' || f.t === 'sel' || f.t === 'rads') vals[f.k] = f.def || (f.t === 'rads' ? f.opts[0].v : f.opts[0]);
+   566→      if (f.t === 'multi') vals[f.k] = [];
+   567→      if (f.t === 'step') vals[f.k] = f.def || f.min || 1;
+   568→      if (f.t === 'amt') vals[f.k] = f.presets[1] || f.presets[0];
+   569→      if (f.t === 'amt-plain') vals[f.k] = f.def;
+   570→    }
+   571→  }
+   572→
+   573→  /* ---------- اتصال رویدادها ---------- */
+   574→  function bindForm(card, m) {
+   575→    // دکمه‌های مبلغ پیش‌فرض (صدقه)
+   576→    $$('.hm-amt', panel).forEach(function (btn) {
+   577→      btn.addEventListener('click', function () {
+   578→        $$('.hm-amt', panel).forEach(function (x) { x.classList.remove('is-on'); });
+   579→        btn.classList.add('is-on');
+   580→        vals.amount = parseInt(btn.getAttribute('data-amt'), 10);
+   581→        var wrap = btn.closest('.hm-f').querySelector('.hm-amt-wrap input');
+   582→        if (wrap) wrap.value = '';
+   583→        clearErr(btn);
+   584→        refreshTotal(m); refreshFoot(m);
+   585→      });
+   586→    });
+   587→
+   588→    // ورودی‌ها و چیپ‌ها
+   589→    $$('[data-k]', panel).forEach(function (inp) {
+   590→      var k = inp.getAttribute('data-k');
+   591→      if (inp.tagName === 'DIV') { // چیپ‌ها
+   592→        var f = findField(m, k);
+   593→        var multi = f && f.t === 'multi';
+   594→        $$('.hm-chip', inp).forEach(function (ch) {
+   595→          ch.addEventListener('click', function () {
+   596→            if (multi) {
+   597→              var on = ch.getAttribute('aria-pressed') === 'true';
+   598→              ch.setAttribute('aria-pressed', on ? 'false' : 'true');
+   599→              var v = vals[k] || (vals[k] = []);
+   600→              var i = v.indexOf(ch.textContent);
+   601→              if (on) { if (i > -1) v.splice(i, 1); } else { v.push(ch.textContent); }
+   602→            } else {
+   603→              $$('.hm-chip', inp).forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
+   604→              ch.setAttribute('aria-pressed', 'true');
+   605→              vals[k] = ch.textContent;
+   606→              refreshCond(m); refreshTotal(m);
+   607→              // به‌روزرسانی برچسب‌های وابسته به kind (فطریه)
+   608→              updateDynLabels(m);
+   609→            }
+   610→          });
+   611→        });
+   612→        return;
+   613→      }
+   614→      if (inp.classList.contains('hm-amt')) {
+   615→        inp.addEventListener('click', function () {
+   616→          $$('.hm-amt', panel).forEach(function (x) { x.classList.remove('is-on'); });
+   617→          inp.classList.add('is-on');
+   618→          vals[k] = parseInt(inp.getAttribute('data-amt'), 10);
+   619→          var wrap = inp.closest('.hm-f').querySelector('.hm-amt-wrap input');
+   620→          if (wrap) wrap.value = '';
+   621→          refreshTotal(m); refreshFoot(m);
+   622→        });
+   623→        return;
+   624→      }
+   625→      inp.addEventListener('input', function () {
+   626→        if (inp.getAttribute('inputmode') === 'numeric') {
+   627→          var clean = en(inp.value).replace(/[^\d]/g, '');
+   628→          inp.value = clean;
+   629→          vals[k] = clean ? parseInt(clean, 10) : '';
+   630→          if (k === 'amount') { // مبلغ دلخواه: هایلایت پیش‌فرض‌ها برداشته شود
+   631→            $$('.hm-amt', panel).forEach(function (x) { x.classList.remove('is-on'); });
+   632→          }
+   633→        } else {
+   634→          vals[k] = inp.value;
+   635→        }
+   636→        clearErr(inp);
+   637→        refreshTotal(m); refreshFoot(m);
+   638→        if (k === 'unit' || k === 'count' || k === 'kind') updateDynLabels(m);
+   639→      });
+   640→      inp.addEventListener('blur', function () {
+   641→        if (inp.getAttribute('inputmode') === 'numeric' && vals[k]) {
+   642→          inp.value = money(vals[k]);
+   643→        }
+   644→      });
+   645→      inp.addEventListener('focus', function () {
+   646→        if (inp.getAttribute('inputmode') === 'numeric' && vals[k]) {
+   647→          inp.value = String(vals[k]);
+   648→        }
+   649→      });
+   650→    });
+   651→
+   652→    // سلکت‌ها
+   653→    $$('select[data-k]', panel).forEach(function (sel) {
+   654→      vals[sel.getAttribute('data-k')] = sel.value;
+   655→      sel.addEventListener('change', function () { vals[sel.getAttribute('data-k')] = sel.value; });
+   656→    });
+   657→
+   658→    // استپرها
+   659→    $$('.hm-step', panel).forEach(function (st) {
+   660→      var holder = st.closest('.hm-f');
+   661→      var k = holder ? holder.getAttribute('data-fk') : null;
+   662→      var f = findField(m, k);
+   663→      var vEl = $('[data-v]', st);
+   664→      function setVal(n) {
+   665→        n = Math.max(f.min || 1, Math.min(f.max || 99, n));
+   666→        vals[k] = n;
+   667→        vEl.textContent = fa(n);
+   668→        $('[data-dec]', st).disabled = n <= (f.min || 1);
+   669→        $('[data-inc]', st).disabled = n >= (f.max || 99);
+   670→        refreshTotal(m); refreshFoot(m);
+   671→      }
+   672→      $('[data-dec]', st).addEventListener('click', function () { setVal((vals[k] || 1) - 1); });
+   673→      $('[data-inc]', st).addEventListener('click', function () { setVal((vals[k] || 1) + 1); });
+   674→      setVal(vals[k] || f.def || 1);
+   675→    });
+   676→
+   677→    // ردیوکارت‌ها
+   678→    $$('.hm-rads', panel).forEach(function (rg) {
+   679→      var k = rg.getAttribute('data-k');
+   680→      $$('.hm-rad', rg).forEach(function (r) {
+   681→        function pick() {
+   682→          $$('.hm-rad', rg).forEach(function (x) { x.classList.remove('is-on'); x.setAttribute('aria-checked', 'false'); });
+   683→          r.classList.add('is-on'); r.setAttribute('aria-checked', 'true');
+   684→          vals[k] = r.getAttribute('data-val');
+   685→          refreshCond(m);
+   686→        }
+   687→        r.addEventListener('click', pick);
+   688→        r.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+   689→      });
+   690→    });
+   691→  }
+   692→
+   693→  function findField(m, k) {
+   694→    var out = null;
+   695→    m.fields.forEach(function (f) {
+   696→      if (f.t === 'row' || f.t === 'row-3') { f.f.forEach(function (g) { if (g.k === k) out = g; }); return; }
+   697→      if (f.k === k) out = f;
+   698→    });
+   699→    return out;
+   700→  }
+   701→
+   702→  function updateDynLabels(m) {
+   703→    m.fields.forEach(function (f) {
+   704→      if (f.t === 'row' || f.t === 'row-3') {
+   705→        f.f.forEach(function (g) {
+   706→          if (g.labelFn) {
+   707→            var holder = $('[data-fk="' + g.k + '"]', panel);
+   708→            if (holder) { var l = $('[data-lab]', holder); if (l) l.innerHTML = g.labelFn(vals) + (g.req ? ' <span class="hm-req">*</span>' : ''); }
+   709→          }
+   710→        });
+   711→      }
+   712→    });
+   713→  }
+   714→
+   715→  function refreshTotal(m) {
+   716→    var tf = null;
+   717→    m.fields.forEach(function (f) { if (f.t === 'total') tf = f; });
+   718→    if (!tf) return;
+   719→    var el = $('[data-total]', panel);
+   720→    if (!el) return;
+   721→    var tv = $('[data-tv]', el);
+   722→    var t = tf.calc(vals);
+   723→    vals.total = t;
+   724→    tv.textContent = money(t) + ' تومان';
+   725→    refreshFoot(m);
+   726→  }
+   727→
+   728→  function refreshFoot(m) {
+   729→    if (!m.pay) return;
+   730→    var t = vals.total;
+   731→    if (t == null) t = parseInt(en(vals.amount), 10) || 0;
+   732→    var btn = $('[data-go]', panel);
+   733→    if (btn && t >= 10000) {
+   734→      btn.innerHTML = 'پرداخت ' + money(t) + ' تومان';
+   735→    }
+   736→  }
+   737→
+   738→  function refreshCond(m) {
+   739→    m.fields.forEach(function (f) {
+   740→      var list = (f.t === 'row' || f.t === 'row-3') ? f.f : [f];
+   741→      list.forEach(function (g) {
+   742→        var holder = $('[data-fk="' + g.k + '"]', panel);
+   743→        if (!holder) return;
+   744→        if (g.cond) holder.style.display = g.cond(vals) ? '' : 'none';
+   745→        if (g.hideIf) holder.style.display = g.hideIf(vals) ? 'none' : '';
+   746→      });
+   747→    });
+   748→  }
+   749→
+   750→  /* ---------- اعتبارسنجی و ثبت ---------- */
+   751→  function setErr(k, msg) {
+   752→    var holder = $('[data-fk="' + k + '"]', panel);
+   753→    if (!holder) return;
+   754→    holder.classList.add('hm-err-on');
+   755→    var e = $('.hm-err em', holder);
+   756→    if (e) e.textContent = msg;
+   757→  }
+   758→  function clearErr(input) {
+   759→    var holder = input && input.closest ? input.closest('.hm-f') : null;
+   760→    if (holder) holder.classList.remove('hm-err-on');
+   761→  }
+   762→
+   763→  function validate(m) {
+   764→    var ok = true, firstBad = null;
+   765→    function bad(k, msg) {
+   766→      setErr(k, msg); ok = false;
+   767→      if (!firstBad) {
+   768→        var holder = $('[data-fk="' + k + '"]', panel);
+   769→        if (holder) firstBad = holder;
+   770→      }
+   771→    }
+   772→    m.fields.forEach(function (f) {
+   773→      var list = (f.t === 'row' || f.t === 'row-3') ? f.f : [f];
+   774→      list.forEach(function (g) {
+   775→        if (g.cond && !g.cond(vals)) return;
+   776→        var v = vals[g.k];
+   777→        if (g.t === 'tel') {
+   778→          var p = en(v).replace(/\D/g, '');
+   779→          if (!p && g.req !== false) bad(g.k, 'شماره موبایل را وارد کنید.');
+   780→          else if (p && !/^09\d{9}$/.test(p)) bad(g.k, 'شماره موبایل معتبر نیست (مثال: 09123456789).');
+   781→        }
+   782→        else if (g.t === 'amt') {
+   783→          var n = parseInt(en(v), 10) || 0;
+   784→          if (!n) bad(g.k, 'مبلغ را انتخاب یا وارد کنید.');
+   785→          else if (n < (g.min || 10000)) bad(g.k, 'حداقل مبلغ ' + money(g.min || 10000) + ' تومان است.');
+   786→        }
+   787→        else if (g.t === 'multi') {
+   788→          if (g.req && (!v || !v.length)) bad(g.k, 'حداقل یک مورد را انتخاب کنید.');
+   789→        }
+   790→        else if (g.t === 'total') {
+   791→          var t = g.calc(vals);
+   792→          if (t < (g.min || 10000)) bad(g.k, 'مبلغ قابل پرداخت کمتر از حد مجاز است.');
+   793→        }
+   794→        else if (g.req && (g.t === 'text' || g.t === 'ta')) {
+   795→          if (!v || String(v).trim().length < 2) bad(g.k, 'این مورد را کامل کنید.');
+   796→        }
+   797→      });
+   798→    });
+   799→    if (firstBad) {
+   800→      var inp = $('input, textarea, select', firstBad);
+   801→      if (inp) { try { inp.focus({ preventScroll: false }); } catch (e) {} }
+   802→    }
+   803→    return ok;
+   804→  }
+   805→
+   806→  function summaryText(card, m) {
+   807→    var L = ['«' + card.title + '» — موسسه خیریه نور احسان فاطمی'];
+   808→    m.fields.forEach(function (f) {
+   809→      var list = (f.t === 'row' || f.t === 'row-3') ? f.f : [f];
+   810→      list.forEach(function (g) {
+   811→        if (g.cond && !g.cond(vals)) return;
+   812→        if (g.t === 'total') { L.push('مبلغ: ' + money(g.calc(vals)) + ' تومان'); return; }
+   813→        if (g.t === 'amt' || g.t === 'amt-plain') { L.push(g.lab.replace(/\(تومان\)/, '') + ': ' + money(parseInt(en(vals[g.k]), 10) || 0) + ' تومان'); return; }
+   814→        if (g.t === 'multi') { L.push((g.lab.split('(')[0] || g.lab).trim() + ': ' + (vals[g.k] || []).join('، ')); return; }
+   815→        if (vals[g.k]) L.push((g.lab || g.k) + ': ' + vals[g.k]);
+   816→      });
+   817→    });
+   818→    return L.join('\n');
+   819→  }
+   820→
+   821→  function onSubmit(card, m) {
+   822→    if (!validate(m)) return;
+   823→
+   824→    var name = (vals.name || '').trim();
+   825→    var phone = en(vals.phone).replace(/\D/g, '');
+   826→
+   827→    if (m.pay) {
+   828→      var total = vals.total != null ? vals.total : (parseInt(en(vals.amount), 10) || 0);
+   829→      payWithGateway({
+   830→        card: card,
+   831→        title: m.titleFn ? m.titleFn(vals, total) : card.title,
+   832→        amount: total,
+   833→        name: name, phone: phone,
+   834→        purpose: card.id === 'sadaqah'
+   835→          ? 'صدقه — ' + (vals.intent || 'عمومی') + (vals.freq && vals.freq !== 'یک‌بار' ? ' (' + vals.freq + ')' : '')
+   836→          : (vals.kind || 'فطریه') + (vals.kind === 'نذر و حبس' ? '' : ' (' + fa(vals.count || 0) + (vals.kind === 'کفاره روزه' ? ' روز' : ' نفر') + ')'),
+   837→        monthly: card.id === 'sadaqah' && vals.freq !== 'یک‌بار' ? vals.freq : null
+   838→      });
+   839→      return;
+   840→    }
+   841→
+   842→    // فرم‌های غیرمالی: ثبت محلی + نمای موفقیت
+   843→    var btn = $('[data-go]', panel);
+   844→    btn.disabled = true;
+   845→    btn.innerHTML = '<span class="hm-spin"></span>در حال ثبت…';
+   846→    setTimeout(function () {
+   847→      var code = uid();
+   848→      saveRecord({ type: card.id, title: card.title, data: JSON.parse(JSON.stringify(vals)), code: code });
+   849→      renderDone(card, m, code);
+   850→    }, 750);
+   851→  }
+   852→
+   853→  function renderDone(card, m, code) {
+   854→    var d = m.done || { title: 'درخواست شما ثبت شد', sub: '', next: [] };
+   855→    var summary = summaryText(card, m) + '\nکد پیگیری: ' + code;
+   856→    var waHref = 'https://wa.me/' + PHONE_INTL + '?text=' + encodeURIComponent('سلام، ' + summary);
+   857→
+   858→    $('.hm-shell', panel).innerHTML =
+   859→      '<div class="hm-mhead">' +
+   860→        '<span class="hm-ico">' + svg(card.icon) + '</span>' +
+   861→        '<span class="hm-mtitle"><strong>' + esc(d.title) + '</strong><span>' + esc(d.sub) + '</span></span>' +
+   862→        '<button type="button" class="hm-x" aria-label="بستن">' + svg('x') + '</button>' +
+   863→      '</div>' +
+   864→      '<div class="hm-mbody">' +
+   865→        '<div class="hm-done">' +
+   866→          '<span class="hm-done-ic">' + svg('check') + '</span>' +
+   867→          '<div class="hm-code"><small>کد پیگیری</small><b dir="ltr">' + code + '</b><button type="button" data-cpc>کپی</button></div>' +
+   868→          '<div class="hm-next"><b>قدم بعدی چیست؟</b>' +
+   869→            d.next.map(function (n) { return '<div>' + svg('check') + '<span>' + esc(n) + '</span></div>'; }).join('') +
+   870→          '</div>' +
+   871→          '<div class="hm-actions">' +
+   872→            '<a class="hm-act hm-act-wa" target="_blank" rel="noopener" href="' + waHref + '">' + svg('wa') + 'ارسال خلاصه در واتساپ</a>' +
+   873→            '<a class="hm-act hm-act-tel" href="tel:' + PHONE + '">' + svg('tel') + 'تماس با موسسه</a>' +
+   874→            '<button type="button" class="hm-act hm-act-gh" data-cp2>کپی مشخصات</button>' +
+   875→          '</div>' +
+   876→        '</div>' +
+   877→      '</div>';
+   878→    applyVariant(card);
+   879→
+   880→    $('.hm-x', panel).addEventListener('click', function () { closeModal(); });
+   881→    var cp = function () { copyText(summary); };
+   882→    $('[data-cpc]', panel).addEventListener('click', cp);
+   883→    $('[data-cp2]', panel).addEventListener('click', cp);
+   884→  }
+   885→
+   886→  /* ---------- درگاه پرداخت سایت (zestand store پچ‌شده) ---------- */
+   887→  function payWithGateway(o) {
+   888→    var st = window.__NEC_PAY && window.__NEC_PAY.getState ? window.__NEC_PAY.getState() : null;
+   889→    if (!st || typeof st.openPayment !== 'function') {
+   890→      toast('درگاه پرداخت هنوز آماده نیست؛ صفحه را یک‌بار تازه‌سازی کنید.');
+   891→      return;
+   892→    }
+   893→    closeModal();
+   894→    setTimeout(function () {
+   895→      try {
+   896→        st.openPayment({
+   897→          title: o.title + ' — خیریه نور احسان فاطمی',
+   898→          amount: o.amount,
+   899→          kind: 'donation',
+   900→          payload: {
+   901→            name: o.name,
+   902→            phone: o.phone,
+   903→            amount: o.amount,
+   904→            monthly: o.monthly || null,
+   905→            purpose: o.purpose
+   906→          },
+   907→          onSuccess: function (res) {
+   908→            saveRecord({
+   909→              type: o.card.id, title: o.card.title,
+   910→              amount: o.amount, purpose: o.purpose,
+   911→              data: { name: o.name, phone: o.phone },
+   912→              code: res && res.trackingCode ? res.trackingCode : ''
+   913→            });
+   914→            toast('پرداخت ثبت شد — کد پیگیری: ' + (res && res.trackingCode ? res.trackingCode : ''));
+   915→          }
+   916→        });
+   917→      } catch (e) {
+   918→        toast('خطا در باز کردن درگاه؛ دوباره تلاش کنید.');
+   919→      }
+   920→    }, 280);
+   921→  }
+   922→
+   923→  /* ---------- کپی و Toast ---------- */
+   924→  function copyText(t) {
+   925→    if (navigator.clipboard && navigator.clipboard.writeText) {
+   926→      navigator.clipboard.writeText(t).then(function () { toast('مشخصات کپی شد.'); }, function () { fallbackCopy(t); });
+   927→    } else fallbackCopy(t);
+   928→  }
+   929→  function fallbackCopy(t) {
+   930→    var ta = document.createElement('textarea');
+   931→    ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+   932→    document.body.appendChild(ta); ta.select();
+   933→    try { document.execCommand('copy'); toast('مشخصات کپی شد.'); } catch (e) { toast('کپی انجام نشد.'); }
+   934→    document.body.removeChild(ta);
+   935→  }
+   936→  function toast(msg) {
+   937→    var t = $('.hm-toast');
+   938→    if (!t) {
+   939→      t = document.createElement('div');
+   940→      t.className = 'hm-toast';
+   941→      t.setAttribute('role', 'status');
+   942→      t.innerHTML = svg('check') + '<span></span>';
+   943→      document.body.appendChild(t);
+   944→    }
+   945→    $('span', t).textContent = msg;
+   946→    t.classList.add('show');
+   947→    clearTimeout(t._h);
+   948→    t._h = setTimeout(function () { t.classList.remove('show'); }, 3400);
+   949→  }
+   950→
+   951→  /* ================= شروع ================= */
+   952→  function init() {
+   953→    if (document.getElementById('help-methods')) return;
+   954→    try {
+   955→      buildSection();
+   956→      ensureNav();
+   957→      // پایش حذف احتمالی توسط رندرهای ری‌اکت
+   958→      var pending = null;
+   959→      var mo = new MutationObserver(function () {
+   960→        clearTimeout(pending);
+   961→        pending = setTimeout(function () {
+   962→          if (!document.getElementById('help-methods')) buildSection();
+   963→          ensureNav();
+   964→        }, 400);
+   965→      });
+   966→      mo.observe(document.body, { childList: true, subtree: true });
+   967→    } catch (e) {
+   968→      if (window.console) console.warn('[help-methods] init error:', e);
+   969→    }
+   970→  }
+   971→
+   972→  if (document.readyState === 'complete') setTimeout(init, 500);
+   973→  else window.addEventListener('load', function () { setTimeout(init, 500); });
+   974→})();
+   975→

@@ -145,11 +145,17 @@ export async function getDashboardStats(actor: Actor) {
     );
   }
   if (isStore) {
+    const [newOrders, publishedProducts, lowStockCount] = await Promise.all([
+      db.order.count({ where: { status: { in: ["paid", "processing", "preparing", "ready_to_ship"] }, deletedAt: null } }),
+      db.product.count({ where: { status: "published", deletedAt: null } }),
+      db.inventoryItem.findMany({ where: { deletedAt: null, isActive: true, reorderPoint: { gt: 0 } }, include: { balances: true } }),
+    ]);
+    const lowStock = lowStockCount.filter((i) => i.balances.reduce((s, b) => s + b.qtyOnHand, 0) <= i.reorderPoint).length;
     cards.push(
-      pending("orders", "سفارش‌های جدید", "مرحله ۶"),
-      pending("revenue", "درآمد فروشگاه", "مرحله ۶"),
-      pending("low_stock", "کالاهای کم‌موجودی", "مرحله ۵"),
-      pending("products", "محصولات منتشرشده", "مرحله ۵"),
+      { key: "orders_new", labelFa: "سفارش‌های در جریان پردازش", value: newOrders, status: "live", link: "/office/orders" },
+      { key: "products_published", labelFa: "محصولات منتشرشده", value: publishedProducts, status: "live", link: "/office/products" },
+      { key: "low_stock", labelFa: "کالاهای کم‌موجودی", value: lowStock, status: "live", link: "/office/inventory" },
+      { key: "store_dashboard", labelFa: "پیشخوان فروشگاه", value: 0, status: "live", link: "/office/store", hintFa: "نمای کامل فروش" },
     );
   }
   if (isAuditor) {
@@ -189,9 +195,8 @@ export async function getDashboardStats(actor: Actor) {
       { key: "people", labelFa: "دفتر اشخاص و خانوارها", status: "live" as const, stage: "۲" },
       { key: "beneficiaries", labelFa: "همراهان نور و پرونده‌های حمایتی", status: "live" as const, stage: "۲" },
       { key: "donations", labelFa: "خیرین، کمک‌های مالی و کمپین‌ها", status: "live" as const, stage: "۳" },
-      { key: "ledger", labelFa: "دفتر مالی غیرقابل‌تغییر", status: "pending" as const, stage: "۴" },
-      { key: "programs", labelFa: "توانمندسازی و تولید", status: "pending" as const, stage: "۵" },
-      { key: "orders", labelFa: "فروشگاه و سفارش‌ها", status: "pending" as const, stage: "۶" },
+      { key: "empowerment", labelFa: "توانمندسازی، تولید و فروشگاه", status: "live" as const, stage: "۴" },
+      { key: "ledger", labelFa: "دفتر مالی دوبل (مالی عمومی)", status: "pending" as const, stage: "۵+" },
       { key: "reports", labelFa: "گزارش‌های جامع", status: "pending" as const, stage: "۱۰" },
     ],
   };

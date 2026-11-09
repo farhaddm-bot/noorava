@@ -246,5 +246,5 @@ ledger.
   **Stage 3 ✅ (owner's STAGE 3 = donors, donations, campaigns & corporate sponsorship —
   roadmap S4 scope minus the immutable ledger, which moves to Stage 4 with the owner's
   next prompt)** — see `DEVELOPMENT_PROGRESS.md` for completion reports.
-- **Next stage: Stage 4 — per the owner's next stage prompt.** Stage 3 implementation is
+- **Stage 4 (owner's numbering — empowerment/production/commerce/inventory) shipped 2026-11-09;** see DEVELOPMENT_PROGRESS. The roadmap's original "Stage 4 ledger" scope was delivered inside it as the append-only producer ledger (D-022) — a general double-entry finance module remains a future stage. Stage 3 implementation is
   frozen until then.

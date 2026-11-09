@@ -162,3 +162,38 @@ scoped query.
 | `/account/donations` | public session (`donation.own.view`) | donor portal: totals, history, receipts, supported targets, notification preferences |
 | `/account/recurring` | public session | recurring plans: create/pause/resume/cancel, amount edit, charge history |
 | `/account/sponsorship` | public session scoped by sponsor UserRole | sponsor portal: contracts progress, installments, documents download, representatives, donation history |
+
+---
+
+## Stage 4 routes (implemented) — empowerment, production, commerce, inventory
+
+**Public storefront (app routes; the frozen mirror keeps `/`, `/images/*`, `/custom/*`):**
+
+| Route | Guard | Notes |
+|---|---|---|
+| `/shop` | public | catalog: search, category chips, sort (newest/bestselling/price), «نمایش ۱۲ محصول بیشتر» pagination, floating cart bar |
+| `/shop/[slug]` | public | product page: story + maker attribution, specs, bulk tiers, add-to-cart |
+| `/shop/checkout` | public | cart + address + shipping method; server-side pricing; idempotent POST |
+| `/shop/orders/[orderNo]` | public | confirmation + guest tracking (orderNo + phone both required) |
+| `/pay/[authority]` | public | sandbox hosted payment page (subject-aware: donation or order) |
+
+**Account portal:**
+
+| Route | Guard | Notes |
+|---|---|---|
+| `/account/orders` | public session | own orders + tracking (order.own.view) |
+| `/account/producer` | public session + `UserRole(PRODUCER, scopeType="producer")` + global switch | tasks (start/progress/submit), own products, earnings (pending/approved/payable/paid), ledger |
+
+**Office panel (sidebar groups `empowerment` / `store` / `orders` now live):**
+
+| Route | Permission | Notes |
+|---|---|---|
+| `/office/programs` · `/office/programs/[id]` | `program.view` | list + detail (participants, enrollment, attendance, assessments, certificates) |
+| `/office/producers` · `/office/producers/[id]` | `producer.view` | profiles, portal enable (one-time token), entitlements, payouts |
+| `/office/production` · `/office/production/work-orders/[id]` | `production.view` | overview cards, work orders, tasks, QC, materials, finished goods |
+| `/office/products` · `/office/products/[id]` | `product.view` | catalog, publish SoD, images, edit |
+| `/office/inventory` | `inventory.view` | balances/movements/warehouses tabs + stock operations dialog |
+| `/office/orders` · `/office/orders/[id]` | `order.view` | 12-state lifecycle, shipment actions, returns, entitlements |
+| `/office/shipments` | `shipment.view` | shipments + returns tabs |
+| `/office/store` | `store.dashboard.view` | §10 KPI dashboard (orders, sales, best-sellers, low stock, backlog, earnings, payouts, returns) |
+| `/office/revenue` | `revenue_policy.view` | policies (versions), entitlements, payouts |

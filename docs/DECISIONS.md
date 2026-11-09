@@ -379,3 +379,109 @@ goal-reached, detected by the allocation milestone hook D-017). Closing verbs
 
 **Consequences:** no campaign reaches the public donate page without a second-person
 decision; all transitions are audited (`campaign.*`) and regression-tested.
+
+---
+
+## D-020 — Payment transactions are subject-aware (donation | order)
+
+**Date:** 2026-11-09 (Stage 4) · **Status:** Accepted
+
+**Context:** Stage 3's `PaymentTransaction.donationId` was a required FK. Stage 4 adds shop
+orders that must ride the SAME hardened pipeline (signature → amount → idempotency →
+expiry, D-018) — a parallel table would duplicate the security-critical machinery.
+
+**Decision:** `PaymentTransaction` gains `subjectType ("donation" | "order")` with exactly
+one of `donationId`/`orderId` set. `handlePaymentCallback` dispatches subject-specific side
+effects (donation → receipt + auto-allocation; order → paid + invoice + producer
+entitlements + office notification). Intent lookups filter by subject so donation and
+checkout idempotency keys never collide. `expireStaleTransactions` cancels either subject
+and releases order stock reservations.
+
+**Consequences:** one verification pipeline for all money movement; the frontend success
+message is never proof of payment for orders either. Regression-proven by
+`stage3_verify.mjs` (donations) and `stage4_verify.mjs` §2–3 (orders).
+
+---
+
+## D-021 — Revenue-share policies are data, versioned and snapshot at sale time
+
+**Date:** 2026-11-09 (Stage 4) · **Status:** Accepted
+
+**Context:** The owner forbids hardcoding percentages and requires per-product/category/
+contract policies with the calculation basis, applied percentages and policy version
+recorded for every sale.
+
+**Decision:** `RevenueSharePolicy` rows carry `scopeType (global|category|product|
+producer)` + `linesJson` (producer/foundation/production_expense/other, must sum to 100).
+Editing never mutates a used policy: a new row (`version+1`) becomes the active head and
+old rows stay for history. Resolution order: product → category → producer → global.
+Each `ProducerEntitlement` snapshots `policyId`, `policyVersion`, the full percentage JSON
+and `basisAmountToman` at sale time.
+
+**Consequences:** historical statements can always be re-explained; changing percentages
+never rewrites the past. Verified by `stage4_verify.mjs` §5.
+
+---
+
+## D-022 — Producer money is an append-only signed ledger, never a mutable balance
+
+**Date:** 2026-11-09 (Stage 4) · **Status:** Accepted
+
+**Context:** The owner mandates pending/approved/payable/paid producer earnings,
+adjustments and payout history with immutable ledger entries — balances must never be
+directly overwritten.
+
+**Decision:** `ProducerLedgerEntry` is append-only with signed amounts (`earning` +,
+`payout` −, `adjustment` ±, `reversal` −); statements are computed as Σ rows.
+`ProducerEntitlement` carries the workflow state (pending → approved → payable → paid,
+with reversed/adjusted branches) and every transition appends a `ProducerEntitlementEvent`.
+Payouts are batches (create ≠ approve ≠ pay permissions; creator cannot approve). Refunds
+write negative `reversal`/`adjustment` entries — history stays intact.
+
+**Consequences:** the producer financial statement is reproducible from the ledger alone;
+payout SoD is enforced in the service. Verified by `stage4_verify.mjs` §5–6.
+
+---
+
+## D-023 — Inventory: append-only movements + transactionally-maintained balances with
+## atomic conditional decrements
+
+**Date:** 2026-11-09 (Stage 4) · **Status:** Accepted
+
+**Context:** The owner requires transaction-safe inventory, negative stock impossible
+unless explicitly authorized, reservations, and full movement history.
+
+**Decision:** `StockMovement` is the append-only ledger (signed qty + balanceAfter);
+`InventoryBalance` (itemId × warehouse) is maintained inside the same interactive
+transaction as its movements. Every decrement/reservation is an ATOMIC conditional update
+(`UPDATE … WHERE qtyOnHand >= need` / `qtyOnHand − qtyReserved >= need`) so concurrent
+checkouts can never oversell — losers fail loudly instead of corrupting stock. Checkout
+creates `StockReservation` rows with a payment-window TTL; they are consumed into `sale`
+movements at shipment, released on cancel/expiry, and returns post `sale_return`
+movements. Negative stock requires the explicit `inventory.allow_negative_stock` setting
+(default false). Moving-average unit cost is maintained on receipts.
+
+**Consequences:** stock integrity does not depend on lock discipline in application code;
+the hard invariant (reserved ≤ onHand) is enforced by the database row condition itself.
+Verified by `stage4_verify.mjs` §7 (over-issue rejection + parallel checkout test).
+
+---
+
+## D-024 — Storefront lives at /shop inside the app; shipping behind a provider seam
+
+**Date:** 2026-11-09 (Stage 4) · **Status:** Accepted
+
+**Context:** The owner requires the commerce backend to integrate with the existing public
+website — not a disconnected storefront. The frozen mirror (D-003) reserves `/`, `/images/*`
+and `/custom/*`; the mirror's own shop section is a pure localStorage simulation.
+
+**Decision:** the real storefront ships as app routes under `/shop` (catalog, product
+page, checkout, order tracking) styled after the mirror's visual language; no
+`beforeFiles` rewrite claims `/shop`, so the app route wins and the mirror stays frozen.
+Legacy product images under `/images/*` are reused read-only; app-owned product/campaign
+images live under `/uploads/{products,covers}`. Shipping providers implement a small
+`ShippingProvider` seam (today: `manual` console carrier with tracking numbers) so
+Iranian post/logistics providers plug in without touching order flows.
+
+**Consequences:** one integrated site; the simulated mirror shop section remains as a
+frozen historical page while `/shop` is the real, payment-backed store.

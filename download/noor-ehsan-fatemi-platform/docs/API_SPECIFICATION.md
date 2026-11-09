@@ -341,3 +341,96 @@ roles without unmask; `meta.total` counts within scope.
   published at `/api/docs` (office-authenticated only).
 - Any contract change requires: schema diff + this file updated + frontend integration
   test updated — same PR, no undocumented endpoints (SPEC §12).
+
+### 6.4 Shipped — Stage 4 (empowerment, production, commerce, inventory, revenue share)
+
+Conventions unchanged (§2–§5): envelopes, `assertCsrf` on every mutation, portal-scoped
+auth, deny-by-default permissions with `access.denied` auditing, pagination
+`?page&pageSize`, zod-strict bodies with Persian-digit normalization. Subject-aware
+payments (D-020): `/api/v1/public/payments/status/{authority}` returns donation OR order
+truth. Checkout honors `X-Idempotency-Key` (§7).
+
+**Public storefront (`/shop` app pages + APIs):**
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/api/v1/shop/products` | guest | published only; `q,category,kind,minPrice,maxPrice,sort,page,pageSize`; availability + soldCount |
+| GET | `/api/v1/shop/products/{slug}` | guest | detail: images, specs, bulk tiers, producer attribution, stock |
+| GET | `/api/v1/shop/categories` · `/api/v1/shop/shipping-methods` | guest | active only |
+| POST | `/api/v1/shop/checkout` | guest/public | prices & shipping computed server-side; reserves stock; creates `SO-…` order + payment intent → `/pay/{authority}` |
+| GET | `/api/v1/shop/track?orderNo&phone` | guest | privacy-preserving guest tracking (both must match) |
+| GET | `/api/v1/public/me/orders` · `/{id}` | `order.own.view` | own orders only (ownership enforced → 404) |
+| POST | `/api/v1/public/me/orders/{id}/returns` | `order.own.view` | customer files return on own delivered order |
+
+**Producer portal (scope = `UserRole(PRODUCER, scopeType="producer", scopeId)`):**
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/api/v1/public/me/producer` | `producer.own.view` | tasks/products/earnings/payouts/ledger + balances — strictly own records |
+| POST | `/api/v1/public/me/producer/tasks/{id}/actions` | `producer.own.task.manage` | start · progress · submit (own tasks only; foreign tasks → business error) |
+
+**Office — empowerment:**
+
+| Method | Path | Permission |
+|---|---|---|
+| GET/POST | `/api/v1/office/programs` | `program.view` / `program.manage` |
+| GET/PATCH | `/api/v1/office/programs/{id}` | `program.view` / `program.manage` |
+| POST | `/api/v1/office/programs/{id}/actions` | `program.manage` (lifecycle map) |
+| POST | `/api/v1/office/programs/{id}/enrollments` | `enrollment.manage` (dup → 409; capacity guard) |
+| GET/PATCH | `/api/v1/office/enrollments/{id}` | `program.view` / `enrollment.manage` |
+| POST | `…/enrollments/{id}/attendance` · `/skills` · `/assessments` · `/follow-ups` | `enrollment.manage` / `outcome.record` |
+| POST | `…/enrollments/{id}/certificate` | `certificate.issue` (completion-gated, one per enrollment) |
+| POST | `/api/v1/office/follow-ups/{id}` | `enrollment.manage` (mark done) |
+
+**Office — production:**
+
+| Method | Path | Permission |
+|---|---|---|
+| GET/POST | `/api/v1/office/production/workshops` | `production.view` / `production.manage` |
+| GET/POST | `/api/v1/office/production/work-orders` | `production.view` / `production.manage` |
+| GET | `/api/v1/office/production/work-orders/{id}` | `production.view` |
+| POST | `…/{id}/actions` | `production.manage` (lifecycle incl. quality_hold) |
+| POST | `…/{id}/materials` | `inventory.issue` (consumption via inventory engine) |
+| POST | `…/{id}/finished-goods` | `inventory.receipt` (production_output movement + moving-average cost) |
+| GET/POST | `/api/v1/office/production/tasks` | `production.view` / `production.manage` |
+| POST | `/api/v1/office/production/tasks/{id}/actions` | `production.manage` (approve/reject/cancel) |
+| POST | `/api/v1/office/production/inspections` | `production.manage` |
+| GET | `/api/v1/office/production/overview` | `production.view` |
+
+**Office — catalog & inventory:**
+
+| Method | Path | Permission |
+|---|---|---|
+| GET/POST | `/api/v1/office/products` · GET/PATCH `/…/{id}` | `product.view` / `product.create` / `product.update` |
+| POST | `/api/v1/office/products/{id}/publish` · `/archive` | `product.publish` (SoD: last editor barred) · `product.archive` |
+| POST | `/api/v1/office/products/{id}/images` | `product.update` (multipart, magic-byte sniffed, 2 MB) |
+| GET/POST | `/api/v1/office/product-categories` (+PATCH `{id}`) | `product.view` / `category.manage` |
+| GET | `/api/v1/office/inventory/balances` (`q,warehouseId,low=1`) · `/movements` · `/valuation` | `inventory.view` |
+| POST | `/api/v1/office/inventory/operations` | per type: `inventory.receipt` / `inventory.issue` / `inventory.adjust` / `inventory.transfer` |
+| GET/POST | `/api/v1/office/inventory/warehouses` | `inventory.view` |
+
+**Office — orders, shipping, returns:**
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/api/v1/office/orders` · `/{id}` | `order.view` |
+| POST | `/api/v1/office/orders/{id}/actions` | `order.manage` (or `order.cancel` for cancellation) |
+| GET/POST | `/api/v1/office/shipments` (+ `/{id}/actions`) | `shipment.view` / `shipment.manage` |
+| GET | `/api/v1/office/returns` | `return.manage` |
+| POST | `/api/v1/office/returns/{id}/actions` | `return.manage` (approve/reject/receive/refund) |
+| GET | `/api/v1/office/store/dashboard` | `store.dashboard.view` |
+
+**Office — producers & revenue share:**
+
+| Method | Path | Permission |
+|---|---|---|
+| GET/POST | `/api/v1/office/producers` (+GET/PATCH `/{id}`) | `producer.view` / `producer.manage` |
+| POST/DELETE | `/api/v1/office/producers/{id}/portal` | `producer.manage` (enable returns the one-time password-set token ONCE) |
+| GET/POST | `/api/v1/office/revenue/policies` | `revenue_policy.view` / `revenue_policy.manage` (versioned) |
+| GET | `/api/v1/office/revenue/entitlements` | `revenue_policy.view` |
+| POST | `/api/v1/office/revenue/entitlements/{id}/actions` | `producer.entitlement.approve` (pending→approved→payable; blocked by open returns) |
+| GET/POST | `/api/v1/office/revenue/payouts` (+ `/{id}/actions`) | `revenue_policy.view`; create `producer.payout.create`; approve/pay `producer.payout.approve` (creator ≠ approver) |
+
+**Error codes:** unchanged (§5) — plus `BUSINESS_RULE_VIOLATION` for workflow-map
+rejections (order/program/work-order/task transitions, over-issue stock, over-allocation,
+payout SoD) and `CONFLICT` for duplicates (enrollment, slug/sku, category).
