@@ -5,7 +5,13 @@ export function BrandMark({ href = "/", compact = false }: { href?: string; comp
   return (
     <Link href={href} className="flex items-center gap-2.5 no-underline">
       { }
-      <img src="/logo.svg" alt="نشان خیریه" className="h-9 w-9" />
+      <img
+        src="/images/logo-emblem.png"
+        alt="نشان موسسه خیریه نور احسان فاطمی"
+        className="h-9 w-9 rounded-xl object-contain bg-white ring-1 ring-amber-400/50 shadow-sm"
+        width={36}
+        height={36}
+      />
       {!compact && (
         <span className="leading-tight">
           <span className="block text-[15px] font-bold text-primary">خیریه نور احسان فاطمی</span>
