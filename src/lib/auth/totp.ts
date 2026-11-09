@@ -51,7 +51,15 @@ export function totpAt(secret: string, timeMs: number): string {
   return hotp(secretBuf, Math.floor(timeMs / 30_000));
 }
 
-/** Verify a 6-digit code with ±1 step (30s) drift tolerance. */
+/** Constant-time string equality (avoids code-shape timing leaks). */
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** Verify a 6-digit code with ±1 step (30s) drift tolerance (constant-time). */
 export function verifyTotp(secret: string, token: string, window = 1): boolean {
   const clean = token.replace(/\D/g, "");
   if (clean.length !== 6) return false;
@@ -59,7 +67,7 @@ export function verifyTotp(secret: string, token: string, window = 1): boolean {
   if (secretBuf.length === 0) return false;
   const counter = Math.floor(Date.now() / 30_000);
   for (let i = -window; i <= window; i++) {
-    if (hotp(secretBuf, counter + i) === clean) return true;
+    if (timingSafeEqualStr(hotp(secretBuf, counter + i), clean)) return true;
   }
   return false;
 }

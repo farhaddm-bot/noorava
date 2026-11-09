@@ -130,7 +130,30 @@ export async function createDisbursement(input: CreateDisbursementInput, actor: 
     requestId: meta.requestId,
     ip: meta.ip,
   });
-  return row;
+  // S7-I5: surface ALLOCATION COVERAGE (non-blocking warning). Allocations
+  // record where donated money may be spent; a disbursement exceeding the
+  // case's collected funds signals a funding shortfall for the finance office
+  // (policy: warn, not block — the approved-assistance guard above stays the
+  // hard constraint, per D-025 design).
+  const collected = kase.collectedAmountToman;
+  const committedAfter = headroom.reserved + headroom.paid + input.amountToman;
+  const coverage = {
+    collectedToman: collected,
+    committedAfterToman: committedAfter,
+    covered: committedAfter <= collected,
+  };
+  if (!coverage.covered) {
+    await audit({
+      actorUserId: actor.userId,
+      action: "finance.disbursement.allocation_shortfall",
+      entityType: "SupportDisbursement",
+      entityId: row.id,
+      after: coverage,
+      requestId: meta.requestId,
+      ip: meta.ip,
+    }).catch(() => undefined);
+  }
+  return { ...row, allocationCoverage: coverage };
 }
 
 export async function actOnDisbursement(

@@ -42,9 +42,10 @@ export const officeDonationSchema = z.object({
       email: z.string().trim().email().optional(),
     })
     .optional(),
-  type: z.enum(["general", "case", "campaign", "corporate", "in_kind"]),
+  type: z.enum(["general", "case", "campaign", "program", "corporate", "in_kind"]),
   caseId: z.string().trim().min(10).optional(),
   campaignId: z.string().trim().min(10).optional(),
+  programId: z.string().trim().min(10).optional(),
   sponsorId: z.string().trim().min(10).optional(),
   channel: z.enum(["bank_transfer", "pos", "cash", "in_kind", "other"]),
   isAnonymous: z.boolean().optional(),

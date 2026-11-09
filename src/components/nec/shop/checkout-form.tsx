@@ -74,9 +74,9 @@ export function CheckoutClient({ methods }: { methods: Method[] }) {
                 <p className="text-xs text-muted-foreground">{fa(i.price)} تومان</p>
               </div>
               <div className="flex items-center gap-1">
-                <Button size="sm" variant="outline" onClick={() => setQty(i.productId, i.variantId, i.quantity - 1)}>−</Button>
-                <span className="w-8 text-center text-sm">{fa(i.quantity)}</span>
-                <Button size="sm" variant="outline" onClick={() => setQty(i.productId, i.variantId, i.quantity + 1)}>+</Button>
+                <Button size="sm" variant="outline" onClick={() => setQty(i.productId, i.variantId, i.quantity - 1)} aria-label={`کاهش تعداد ${i.name}`}>−</Button>
+                <span className="w-8 text-center text-sm" aria-live="polite">{fa(i.quantity)}</span>
+                <Button size="sm" variant="outline" onClick={() => setQty(i.productId, i.variantId, i.quantity + 1)} aria-label={`افزایش تعداد ${i.name}`}>+</Button>
               </div>
               <Button size="icon" variant="ghost" onClick={() => remove(i.productId, i.variantId)} aria-label="حذف"><Trash2 className="h-4 w-4 text-destructive" /></Button>
             </div>
@@ -86,14 +86,35 @@ export function CheckoutClient({ methods }: { methods: Method[] }) {
         <Card><CardContent className="space-y-3 p-4 text-sm">
           <p className="font-bold">اطلاعات ارسال</p>
           <div className="grid grid-cols-2 gap-2">
-            <Input placeholder="نام و نام خانوادگی گیرنده" value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
-            <Input placeholder="موبایل (09…)" inputMode="numeric" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} />
-            <Input placeholder="استان" value={form.province} onChange={(e) => setForm({ ...form, province: e.target.value })} />
-            <Input placeholder="شهر" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-            <Input placeholder="کد پستی (اختیاری)" inputMode="numeric" value={form.postalCode} onChange={(e) => setForm({ ...form, postalCode: e.target.value })} />
-            <Input placeholder="نشانی کامل" value={form.addressLine} onChange={(e) => setForm({ ...form, addressLine: e.target.value })} />
+            <div>
+              <label htmlFor="co-contact-name" className="mb-1 block text-xs text-muted-foreground">نام و نام خانوادگی گیرنده</label>
+              <Input id="co-contact-name" autoComplete="name" value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="co-contact-phone" className="mb-1 block text-xs text-muted-foreground">موبایل</label>
+              <Input id="co-contact-phone" placeholder="09…" inputMode="numeric" autoComplete="tel" dir="ltr" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="co-province" className="mb-1 block text-xs text-muted-foreground">استان</label>
+              <Input id="co-province" value={form.province} onChange={(e) => setForm({ ...form, province: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="co-city" className="mb-1 block text-xs text-muted-foreground">شهر</label>
+              <Input id="co-city" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="co-postal" className="mb-1 block text-xs text-muted-foreground">کد پستی (اختیاری)</label>
+              <Input id="co-postal" inputMode="numeric" dir="ltr" value={form.postalCode} onChange={(e) => setForm({ ...form, postalCode: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="co-address" className="mb-1 block text-xs text-muted-foreground">نشانی کامل</label>
+              <Input id="co-address" autoComplete="street-address" value={form.addressLine} onChange={(e) => setForm({ ...form, addressLine: e.target.value })} />
+            </div>
           </div>
-          <Input placeholder="یادداشت سفارش (اختیاری)" value={form.customerNote} onChange={(e) => setForm({ ...form, customerNote: e.target.value })} />
+          <div>
+            <label htmlFor="co-note" className="mb-1 block text-xs text-muted-foreground">یادداشت سفارش (اختیاری)</label>
+            <Input id="co-note" value={form.customerNote} onChange={(e) => setForm({ ...form, customerNote: e.target.value })} />
+          </div>
           <p className="font-bold pt-1">روش ارسال</p>
           <div className="space-y-2">
             {methods.map((mm) => (

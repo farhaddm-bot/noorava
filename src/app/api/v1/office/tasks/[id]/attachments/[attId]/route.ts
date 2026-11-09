@@ -8,8 +8,8 @@ import { readTaskAttachment } from "@/modules/tasks/tasks.service";
 export const GET = route(async (req, ctx) => {
   const actor = await authenticateOffice();
   await requirePermissionApi(req, actor, "task.view");
-  const { attId } = await ctx.params as { id: string; attId: string };
-  const { doc, buffer } = await readTaskAttachment(attId);
+  const { id, attId } = await ctx.params as { id: string; attId: string };
+  const { doc, buffer } = await readTaskAttachment(id, attId);
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Content-Type": doc.mimeType,

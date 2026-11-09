@@ -1142,10 +1142,12 @@ model DonationAllocation {
   createdAt   DateTime  @default(now())
   donation    Donation  @relation(fields: [donationId], references: [id])
   campaign    Campaign? @relation(fields: [campaignId], references: [id])
+  program     EmpowermentProgram? @relation(fields: [programId], references: [id])
 
   @@index([donationId])
   @@index([targetType, caseId])
   @@index([campaignId])
+  @@index([programId])
 }
 
 // Recurring mandate backed by a provider-side token reference (D-018).
@@ -1285,6 +1287,8 @@ model EmpowermentProgram {
   trainers            ProgramTrainer[]
   documents           ProgramDocument[]
   enrollments         ProgramEnrollment[]
+  allocations         DonationAllocation[]
+  collectedAmountToman Int                @default(0) // Σ program-targeted allocations (Stage 7)
 
   @@index([status, startDate])
   @@index([category])
@@ -2735,6 +2739,7 @@ model CalendarAttendee {
   user      User     @relation("EventAttendee", fields: [userId], references: [id])
 
   @@unique([eventId, userId])
+  @@index([userId]) // "my events" filter (Stage 7 perf)
 }
 
 // --- §5 Content management (CMS) ----------------------------------------------

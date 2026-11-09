@@ -7,7 +7,7 @@
 import { db } from "@/lib/db";
 import { errors } from "@/lib/errors";
 import { config } from "@/lib/config";
-import { hashPassword, verifyPassword, dummyVerify, passwordPolicyError } from "@/lib/auth/password";
+import { hashPassword, verifyPassword, dummyVerify, passwordPolicyError, needsRehash } from "@/lib/auth/password";
 import { verifyTotp, generateTotpSecret, otpauthUri } from "@/lib/auth/totp";
 import { tokenHash, newOpaqueToken } from "@/lib/auth/tokens";
 import { createSessionRow, setSessionCookie, clearSessionCookie, revokeAllSessionsForUser } from "@/lib/auth/session";
@@ -151,7 +151,58 @@ export async function registerPublicUser(input: RegisterInput, meta: RequestMeta
     ip: meta.ip,
     userAgent: meta.userAgent,
   });
-  return { userId: user.id, verifyToken: config.app.isProd && config.transport.email === "provider" ? undefined : token };
+  if (!config.app.isProd) {
+    // Dev only: the token is returned so local flows/testing work without a provider.
+    return { userId: user.id, verifyToken: token };
+  }
+  // Production: NEVER expose the token in the HTTP response (S7-01 hardening).
+  // It is delivered through the communication-center seam (console transport
+  // logs it server-side; a real provider plugs in via D-033 unchanged).
+  await deliverAuthToken(user, token, "email_verify", meta);
+  return { userId: user.id, verifyToken: undefined };
+}
+
+/**
+ * Deliver an auth token (password reset / email verification) through the
+ * communication center (Stage 6) — NEVER through the HTTP response body.
+ * Dynamic import avoids a module cycle (communication.service imports this
+ * module's RequestMeta type). Best-effort: delivery failures are audited, the
+ * VerificationToken row stays retrievable for the operator via the console log.
+ */
+async function deliverAuthToken(
+  user: { id: string; email: string | null; phone: string | null },
+  token: string,
+  kind: "password_reset" | "email_verify",
+  meta: RequestMeta,
+): Promise<void> {
+  try {
+    const { sendViaProvider } = await import("@/modules/communication/communication.service");
+    const recipient = user.email ?? user.phone;
+    if (!recipient?.trim()) return;
+    const channel = user.email ? "email" : "sms";
+    const isReset = kind === "password_reset";
+    const base = config.app.publicBaseUrl;
+    const body = isReset
+      ? `برای بازیابی رمز عبور از پیوند زیر استفاده کنید (مهلت ${config.verification.passwordResetMinutes} دقیقه):\n${base}/reset-password?token=${token}`
+      : `برای تأیید حساب خود از پیوند زیر استفاده کنید:\n${base}/verify-email?token=${token}`;
+    await sendViaProvider(channel, recipient, {
+      kind: `auth.${kind}`,
+      subjectFa: isReset ? "بازیابی رمز عبور — نور احسان فاطمی" : "تأیید حساب — نور احسان فاطمی",
+      bodyFa: body,
+      userId: user.id,
+      relatedType: "User",
+      relatedId: user.id,
+    });
+  } catch {
+    await audit({
+      action: "auth.token.delivery_failed",
+      entityType: "User",
+      entityId: user.id,
+      success: false,
+      requestId: meta.requestId,
+      ip: meta.ip,
+    }).catch(() => undefined);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -234,6 +285,20 @@ export async function login(
       );
     }
     throw errors.invalidCredentials();
+  }
+
+  // Transparent parameter upgrade: re-hash if the stored hash drifted from the
+  // current OWASP parameters (never blocks a successful login — S7 hardening).
+  if (passwordOk && needsRehash(credential.passwordHash)) {
+    try {
+      await db.credential.update({
+        where: { userId: user.id },
+        data: { passwordHash: await hashPassword(password) },
+      });
+      await audit({ actorUserId: user.id, action: "auth.password.rehashed", entityType: "User", entityId: user.id, requestId: meta.requestId, ip: meta.ip });
+    } catch {
+      /* upgrade is best-effort — next successful login retries */
+    }
   }
 
   // Office portal requires an active organizational membership (SPEC §4)
@@ -382,7 +447,12 @@ export async function requestPasswordReset(rawIdentity: string, meta: RequestMet
       requestId: meta.requestId,
       ip: meta.ip,
     });
-    return { token: config.app.isProd && config.transport.email === "provider" ? undefined : token };
+    if (!config.app.isProd) {
+      return { token };
+    }
+    // Production: token leaves ONLY via the communication seam (S7-01).
+    await deliverAuthToken(user, token, "password_reset", meta);
+    return { token: undefined };
   }
   await dummyVerify();
   return { token: undefined };

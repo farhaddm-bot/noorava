@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { publicFaqs } from "@/modules/cms/public-cms.service";
 
+// S7-C1: FAQ answers are CMS-managed — serve fresh after publish.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = { title: "پرسش‌های متداول | نور احسان فاطمی" };
 
 /** Public FAQ — active entries only. */

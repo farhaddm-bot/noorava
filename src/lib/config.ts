@@ -20,6 +20,8 @@ export const config = {
     currency: (process.env.NEC_CURRENCY || "TOMAN") as "TOMAN" | "RIAL",
     environment: process.env.NODE_ENV || "development",
     isProd: process.env.NODE_ENV === "production",
+    /** Absolute origin used in outbound links (reset/verify e-mails). */
+    publicBaseUrl: process.env.NEC_PUBLIC_BASE_URL || "",
   },
   session: {
     /** Portal-scoped cookie names (SPEC §4 / ARCHITECTURE §2.2). */

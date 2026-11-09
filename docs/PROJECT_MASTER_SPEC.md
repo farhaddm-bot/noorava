@@ -241,10 +241,13 @@ or with a new model.
 ## 14. Execution Protocol
 
 Work proceeds in sequential stages defined in `ROADMAP.md`. The owner sends a stage prompt;
-the team (assistant) executes that stage only, then stops and reports. Stages 0–6 (assessment
+the team (assistant) executes that stage only, then stops and reports. Stages 0–7 (assessment
 + design baseline, platform/identity, people/cases, fundraising, empowerment/commerce,
-finance/accounting, organization/HR/CMS/communication/monitoring) are complete — see
-`DEVELOPMENT_PROGRESS.md`.
+finance/accounting, organization/HR/CMS/communication/monitoring, integration/security-audit/
+QA/production-readiness) are complete — see `DEVELOPMENT_PROGRESS.md`. Stage 7 verified the
+whole system independently (739 integration checks + 295 unit tests, all executed green),
+hardened security (SECURITY.md findings ledger), made the money paths transactional, and
+produced the operational runbook (DEPLOYMENT.md v1.0, 12-item production checklist).
 Questions answerable by inspecting the repository or website must not be asked. If a genuinely
 blocking technical decision exists, explain the alternatives and ask only the necessary
 question.

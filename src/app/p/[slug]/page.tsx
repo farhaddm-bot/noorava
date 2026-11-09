@@ -3,6 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { publicGenericPage } from "@/modules/cms/public-cms.service";
 
+// S7-C1: published generic pages are served fresh (publish/sweep do not revalidate).
+export const dynamic = "force-dynamic";
+
 interface Props { params: Promise<{ slug: string }> }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

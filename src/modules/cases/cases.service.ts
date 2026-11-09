@@ -406,15 +406,18 @@ export async function transitionCase(
     throw errors.business("Closure reason required", "دلیل بستن پرونده الزامی است.");
   }
 
-  await db.caseStatusHistory.create({ data: { caseId, fromStatus: c.status, toStatus, reason, actorId: actor.userId } });
-  await db.supportCase.update({
-    where: { id: caseId },
-    data: {
-      status: toStatus,
-      version: { increment: 1 },
-      ...(toStatus === "closed" ? { closedAt: new Date(), closureReason: reason } : {}),
-      ...(toStatus !== "closed" ? { closedAt: null } : {}),
-    },
+  // S7-I2: history + status update commit atomically (no torn transitions).
+  await db.$transaction(async (tx) => {
+    await tx.caseStatusHistory.create({ data: { caseId, fromStatus: c.status, toStatus, reason, actorId: actor.userId } });
+    await tx.supportCase.update({
+      where: { id: caseId },
+      data: {
+        status: toStatus,
+        version: { increment: 1 },
+        ...(toStatus === "closed" ? { closedAt: new Date(), closureReason: reason } : {}),
+        ...(toStatus !== "closed" ? { closedAt: null } : {}),
+      },
+    });
   });
   await audit({
     actorUserId: actor.userId,

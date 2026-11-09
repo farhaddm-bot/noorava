@@ -126,46 +126,51 @@ export interface EntitlementSeed {
   basisAmountToman: number;
 }
 
-/** Compute + create entitlement rows for a paid order (idempotent per item). */
+/** Compute + create entitlement rows for a paid order (idempotent per item).
+ *  S7-I1: the whole accrual (entitlement + append-only ledger entry + event)
+ *  runs in ONE transaction — a crash can no longer leave an entitlement
+ *  without its ledger row (statement = Σ ledger rows ⇒ balance integrity). */
 export async function createEntitlementsForOrder(orderId: string, seeds: EntitlementSeed[], meta: RequestMeta): Promise<number> {
   let created = 0;
-  for (const seed of seeds) {
-    const existing = await db.producerEntitlement.findUnique({ where: { orderItemId: seed.orderItemId } });
-    if (existing) continue;
-    if (!seed.producerId) continue;
-    const policy = await resolvePolicyForProduct(seed.productId);
-    const amount = Math.floor((seed.basisAmountToman * policy.producerPercent) / 100);
-    const entitlement = await db.producerEntitlement.create({
-      data: {
-        producerId: seed.producerId,
-        orderId: seed.orderId,
-        orderItemId: seed.orderItemId,
-        productId: seed.productId,
-        quantity: seed.quantity,
-        basisAmountToman: seed.basisAmountToman,
-        percentSnapshotJson: policy.linesJson,
-        policyId: policy.id,
-        policyVersion: policy.version,
-        amountToman: amount,
-        status: "pending",
-      },
-    });
-    await db.producerLedgerEntry.create({
-      data: {
-        producerId: seed.producerId,
-        entryType: "earning",
-        amountToman: amount,
-        entitlementId: entitlement.id,
-        description: `درآمد فروش (${policy.policyNo} v${policy.version} — ${policy.producerPercent}٪ از ${seed.basisAmountToman.toLocaleString("en-US")} تومان)`,
-        refType: "Order",
-        refId: orderId,
-      },
-    });
-    await db.producerEntitlementEvent.create({
-      data: { entitlementId: entitlement.id, fromStatus: null, toStatus: "pending", note: "ثبت خودکار پس از تأیید پرداخت", actorUserId: null },
-    });
-    created++;
-  }
+  await db.$transaction(async (tx) => {
+    for (const seed of seeds) {
+      const existing = await tx.producerEntitlement.findUnique({ where: { orderItemId: seed.orderItemId } });
+      if (existing) continue;
+      if (!seed.producerId) continue;
+      const policy = await resolvePolicyForProduct(seed.productId);
+      const amount = Math.floor((seed.basisAmountToman * policy.producerPercent) / 100);
+      const entitlement = await tx.producerEntitlement.create({
+        data: {
+          producerId: seed.producerId,
+          orderId: seed.orderId,
+          orderItemId: seed.orderItemId,
+          productId: seed.productId,
+          quantity: seed.quantity,
+          basisAmountToman: seed.basisAmountToman,
+          percentSnapshotJson: policy.linesJson,
+          policyId: policy.id,
+          policyVersion: policy.version,
+          amountToman: amount,
+          status: "pending",
+        },
+      });
+      await tx.producerLedgerEntry.create({
+        data: {
+          producerId: seed.producerId,
+          entryType: "earning",
+          amountToman: amount,
+          entitlementId: entitlement.id,
+          description: `درآمد فروش (${policy.policyNo} v${policy.version} — ${policy.producerPercent}٪ از ${seed.basisAmountToman.toLocaleString("en-US")} تومان)`,
+          refType: "Order",
+          refId: orderId,
+        },
+      });
+      await tx.producerEntitlementEvent.create({
+        data: { entitlementId: entitlement.id, fromStatus: null, toStatus: "pending", note: "ثبت خودکار پس از تأیید پرداخت", actorUserId: null },
+      });
+      created++;
+    }
+  });
   void meta;
   return created;
 }

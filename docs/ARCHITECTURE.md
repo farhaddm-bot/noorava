@@ -136,3 +136,29 @@ configuration via `.env` (never committed; only names documented).
 Cross-cutting seams: payment gateway (D-018), shipping provider (D-024),
 SMS/email transports (D-033), statement-import parsers (Stage 5), ledger posting bridges
 (D-025). Decisions D-001…D-034 in `DECISIONS.md`.
+
+## Stage 7 — Integration, hardening & production readiness
+
+Additions on top of the Stage 0–6 architecture (all decisions recorded in SECURITY.md):
+
+- **Security hardening (S7-01…S7-08):** auth tokens leave the system only via the
+  communication seam; checkout CSRF enforced; CSP loses `unsafe-eval` in production; HSTS
+  added; Argon2 re-hash on drift; TOTP constant-time; task-attachment association check;
+  live DB/env removed from version control.
+- **Transactional integrity (S7-I1…I3):** entitlement accrual (entitlement + append-only
+  ledger + event), donation settlement (verify + receipt + auto-allocation) and
+  case/beneficiary status transitions are atomic; `audit()` rides the transaction
+  connection to avoid SQLite write-lock self-deadlock.
+- **Cross-module link closed:** program-restricted donations flow office → verification →
+  program auto-allocation → `EmpowermentProgram.collectedAmountToman` (mirror of the case
+  funding mirror), with FK enforced on `DonationAllocation.program`.
+- **Performance:** env-gated query logging, `@@index([status,expiresAt])` + throttled
+  (60 s) payment-expiry sweep off the public poll path, batched checkout pricing (1 query
+  replaces up-to-50), CalendarAttendee index; disbursement create surfaces allocation
+  coverage; force-dynamic CMS public pages (publish is immediately visible).
+- **Ops:** `GET /api/health[?deep=1]`, `scripts/backup_db.sh` (VACUUM INTO + integrity
+  check + retention), DEPLOYMENT runbook v1.0 (backup/restore/migration/monitoring/
+  production checklist/rollback), Persian route-level error boundaries for all three
+  portals.
+- **Verification:** 739 integration checks (7 suites incl. new stage7 with DB-level
+  invariants) + 295 unit tests, all executed green; lint clean; production build green.

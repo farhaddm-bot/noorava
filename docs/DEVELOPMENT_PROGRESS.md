@@ -5,6 +5,148 @@
 
 ---
 
+## Stage 7 — System Integration, Security Audit, QA & Production Readiness ✅ COMPLETE
+
+**Date:** 2026-11-09 · **Per:** owner's STAGE 7 prompt (integration review, security audit,
+data integrity, performance, UI/UX, automated testing, operational readiness, final docs,
+final report). Explicit ground rule honored: **no previous stage was trusted — everything
+was re-verified against the actual repository and a live server.** Three deep audit agents
+(security, cross-module workflows, performance) + a UI/UX agent swept the codebase; all
+findings were then dispositioned by code.
+
+### Verification-first results (pre-fix)
+
+| Verification | Result |
+|---|---|
+| Unit tests re-run | 268/268 pass (Stage 1–6 suites) |
+| Integration suites re-run | stage1 51 · stage2 92 · stage3 88+27F ← **real regressions found** (see fixes) · stage5 125+2F · stage6 146 |
+| Two deep audits | Security: 2 HIGH + 2 MED + 6 LOW findings; Workflow: 4 broken/missing links + 2 non-transactional money paths; Performance: 8 prioritized fixes |
+| UI/UX audit | 2 HIGH + ~20 M/L findings (no mock data found; no TODO/lorem anywhere) |
+
+### What was shipped (9 sections of the prompt)
+
+1. **Integration review (§1):** every cross-module chain traced by code-path AND executed:
+   identity (portal separation, multi-role, immediate role changes, revocations, cross-portal
+   rejection), beneficiary chain (registration→assessment→case→approval→allocation→
+   disbursement→follow-up→closure) now exercised in ONE continuous flow, donation chain
+   (intent→verify→allocation→receipt→posting→transparency), commerce chain
+   (checkout→payment→entitlement→ledger→payout), finance chain (approval→posting→
+   reconciliation→reports→transparency). Four broken links found and fixed (below).
+2. **Security audit (§2):** 15 areas reviewed; 12-item findings ledger recorded in the new
+   `SECURITY.md §5`. **Fixed:** S7-01 prod token exposure (HIGH), S7-02 live DB + .env in
+   git (HIGH), S7-03 checkout CSRF (MED), S7-04 CSP unsafe-eval (MED), S7-05 task-attachment
+   IDOR, S7-06 TOTP constant-time, S7-07 Argon2 re-hash on drift, S7-08 HSTS. **Accepted with
+   rationale (documented):** in-memory rate-limit store (single-process scope, R-09),
+   sandbox payment UI (OD-01 gate), beneficiary self-enrollment, ignoreBuildErrors debt.
+3. **Data integrity audit (§3):** two money paths were NOT transactional — fixed:
+   producer entitlement accrual (entitlement + append-only ledger + event now atomic,
+   S7-I1), donation settlement (verify + receipt + auto-allocation atomic, S7-I3), case and
+   beneficiary status transitions atomic (S7-I2). New FK: `DonationAllocation.program`.
+   `audit()` gained a transaction-client parameter (global-client writes inside a SQLite
+   transaction block on the write lock and expire the 5 s interactive transaction — root
+   cause of the 27 stage-3 regressions my first attempt introduced; fixed and understood).
+4. **Performance (§4):** measurable fixes landed — `log:['query']` was UNCONDITIONAL on
+   every PrismaClient (now `NEC_DB_QUERY_LOG=1` only); payment-expiry sweep ran on EVERY
+   public status poll (now throttled 60 s + batched `updateMany` + index); checkout pricing
+   fetched products per line (N+1 up to 50 → one batched query); new indexes
+   `PaymentTransaction(status,expiresAt)`, `CalendarAttendee(userId)`; CMS public pages
+   switched to force-dynamic (publish→visible immediately); disbursement create surfaces
+   allocation coverage; admin widgets already parallel internally (left as-is, documented).
+5. **UI/UX audit (§5):** global Persian `error.tsx`/`not-found.tsx` for all three portals
+   (SSR failures previously showed Next's English crash screen); **loading.tsx removed after
+   it broke server-side 307 guards** (streaming turns redirects into 200+client-jump —
+   found by the stage-5 page-denial checks, reverted, root-caused); checkout money-path
+   inputs labeled + autocomplete + aria-labeled quantity buttons; settings console load
+   failure no longer spins forever; /account gained a mobile nav (was unreachable on phones)
+   and role-filtered tiles; stale placeholder content removed (dead `src/app/page.tsx`
+   scaffold, register dev-leak message, stale «ماژول در مرحله ۴» pending cards on LIVE
+   finance features, dead «درخواست‌های کمک» nav item, sidebar stage-footer);
+   dashboard `activeSessions: undefined` render bug found live in the browser and fixed;
+   RTL back-arrows corrected; shop empty-catalog message rewritten. Remaining polish
+   documented (native prompt()/alert() dialogs, ~100 label associations, raw-table overflow
+   wrappers).
+6. **Automated testing (§6):** NEW `tests/unit/stage7.test.ts` (27 tests: hardening pins +
+   integrity pins + schema/ops pins) → total unit 295/295; NEW
+   `scripts/stage7_verify.mjs` — **78 executed checks**: security regressions (CSRF
+   missing/wrong token, IDOR 404 + legitimate download, headers, health probe isolation, dev
+   token contract), the four cross-module chains above, CMS publish→immediate-render,
+   role-change-immediate-effect (grant → allowed next request; revoke → denied/401), and
+   **direct DB global invariants** (every entitlement ↔ exactly one matching earning ledger
+   row; Σdebit=Σcredit for ALL posted transactions; no over-allocation; reserved ≤ onHand;
+   posting-bridge idempotency). Every suite re-executed green after the fixes.
+7. **Operational readiness (§7):** `GET /api/health[?deep=1]` (no internals, no-store);
+   `scripts/backup_db.sh` (SQLite `VACUUM INTO` online backup + `integrity_check` + 14-copy
+   retention + optional BackupLog posting) tested live (12.7 MB snapshot, integrity ok);
+   `DEPLOYMENT.md` rewritten to v1.0: env matrix, backup/restore-rehearsal procedure
+   (RPO 24 h / RTO ≈ 10 min), migration procedure, logging/monitoring wiring, security
+   configuration baseline, 12-item production checklist, rollback procedure.
+8. **Final documentation (§8):** new `SECURITY.md`, `TESTING.md`, `USER_GUIDE.md`;
+   `DEPLOYMENT.md` v1.0; Stage-7 sections appended to `DATA_MODEL.md`,
+   `API_SPECIFICATION.md`, `ARCHITECTURE.md`, `RBAC_MATRIX.md`; this report.
+9. **Final report (§9):** delivered in the owner reply — modules, verified workflows, test
+   results, security/performance findings, limitations, outstanding tasks, deployment
+   requirements, and a **conditional** production-readiness assessment (go-live gated on the
+   documented checklist items — no critical security or integrity issue remains open in
+   code).
+
+### Broken links & bugs found by the integration review (all fixed)
+
+- **Program allocations were a dead placeholder** («arrive with Stage 5») although programs
+  shipped in Stage 4 — implemented end-to-end: office-recorded `type:"program"` donations,
+  auto-allocation on verification, `recomputeProgramCollected`, FK enforced, eligibility
+  guards, and the Stage 3→4 chain now executed green.
+- **Disbursement never warned about funding coverage** — create response now carries
+  `allocationCoverage` and shortfalls are audited (policy: warn-not-block, documented).
+- **Dashboard security card rendered `undefined`** for active sessions — field wired.
+- **CMS publish could sit stale** on `/articles`, `/p/{slug}`, `/faq` (no revalidation,
+  no dynamic rendering) — force-dynamic applied to all four public CMS pages.
+- **Regressions introduced and caught by my own suites during this stage** (kept for the
+  record): (a) transaction-client shadowing bug in the payment callback (donationId vs
+  `tx`), fixed; (b) global-client audit writes inside the settlement transaction expired the
+  5 s interactive transaction — 27 stage-3 failures, fixed via the audit client param;
+  (c) `loading.tsx` boundaries turned server-side 307 page guards into streamed 200s —
+  removed after the stage-5 denial checks flagged it. All three are now regression-pinned
+  (stage3/5 suites + stage7).
+
+### Verification (post-fix, all executed)
+
+| Item | Result |
+|---|---|
+| Unit tests (`bun test`) | **295/295** (12 files; 27 new stage-7 pins) |
+| Integration suites | **51 + 92 + 115 + 130 + 127 + 146 = 661** stage1–6, all green |
+| New stage7 suite | **78/78** (HTTP chains + DB invariants) |
+| Lint | 0 errors / 0 warnings (full project) |
+| Build | `next build` ✓ compiled successfully, 203 routes (standalone) |
+| Browser | shop + donate on 390 px mobile (RTL correct, back-arrow fix live, LTR-isolated codes), office admin dashboard on 1440 px (live KPIs, permission widgets, fixed session counter), office login (labeled inputs) |
+| Backup drill | `scripts/backup_db.sh` → 12.7 MB snapshot, `integrity_check: ok` |
+| Docs | SECURITY/TESTING/USER_GUIDE created; DEPLOYMENT v1.0; Stage-7 sections in DATA_MODEL / API_SPECIFICATION / ARCHITECTURE / RBAC_MATRIX |
+
+### Known limitations (explicit, non-blocking)
+
+- No Playwright/browser-automated E2E yet (HTTP suites + manual browser passes; backlog).
+- Rate-limit store is in-memory — correct for the single-process deployment; revisit at
+  horizontal scale (R-09). Direct `:3000` exposure must stay blocked behind the edge.
+- Notification fan-out stacks are still triplicated (Stage 1 `notify` vs Stage 3/4 donor
+  stacks vs Stage 6 center) — functionally complete with preference matrices, but a
+  consolidation is a hardening-stage refactor (tracked).
+- Producer payout bank-file export rides the producer-payout CSV until the PSP/bank
+  decisions (OD-01 family); statement import remains CSV-only (OFX/XLSX stubs behind the
+  seam).
+- UI polish backlog: native `prompt()/alert()` dialogs in ~12 flows, ~100 form labels
+  without `htmlFor`, `overflow-x-auto` wrappers for raw tables outside the shadcn `Table`,
+  graphical org chart, dead-letter requeue view for the outbox.
+- `typescript.ignoreBuildErrors: true` stays until the ~25 cosmetic type errors (mostly in
+  `examples/`, `download/` copies, bun:test typing) are cleaned; runtime behavior is covered
+  by the 739 executed integration checks.
+- Production token gate (S7-01) is unit-pinned + code-reviewed; re-verify on a
+  `NODE_ENV=production` staging deploy before go-live (checklist item in DEPLOYMENT §7).
+
+### Next stage
+
+**Stage 8 per the owner's next prompt.** Stage 7 code is frozen until then.
+
+---
+
 ## Stage 6 — Organization, HR, Tasks, Calendar, CMS, Communication, Configuration & Monitoring ✅ COMPLETE
 
 **Date:** 2026-11-09 · **Per:** owner's STAGE 6 prompt (11 modules). Builds on the Stage 1

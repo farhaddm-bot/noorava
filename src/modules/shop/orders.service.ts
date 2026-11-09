@@ -74,11 +74,26 @@ export async function priceCheckoutLines(items: CheckoutItemInput[]): Promise<Pr
     merged.set(key, { ...item, quantity: (merged.get(key)?.quantity ?? 0) + item.quantity });
   }
   const lines: PricedLine[] = [];
-  for (const item of merged.values()) {
-    const product = await db.product.findUnique({
-      where: { id: item.productId },
-      include: { variants: { where: { isActive: true } } },
-    });
+  // S7-P3: fetch all products (+variants) in ONE query — the per-line findUnique
+  // was an N+1 with up to 50 round-trips per checkout.
+  const mergedItems = [...merged.values()];
+  const products = await db.product.findMany({
+    where: { id: { in: mergedItems.map((i) => i.productId) } },
+    include: { variants: { where: { isActive: true } } },
+  });
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const inventoryItemIds = new Set(
+    products.filter((p) => p.trackInventory).map((p) => p.id),
+  );
+  const invItems = inventoryItemIds.size
+    ? await db.inventoryItem.findMany({
+        where: { productId: { in: [...inventoryItemIds] }, kind: "finished_good", deletedAt: null, isActive: true },
+        select: { id: true, productId: true },
+      })
+    : [];
+  const invMap = new Map(invItems.map((i) => [i.productId, i.id]));
+  for (const item of mergedItems) {
+    const product = productMap.get(item.productId);
     if (!product || product.deletedAt || product.status !== "published") {
       throw errors.business("A product in your cart is no longer available", "یکی از محصولات سبد شما دیگر قابل خرید نیست.");
     }
@@ -100,9 +115,8 @@ export async function priceCheckoutLines(items: CheckoutItemInput[]): Promise<Pr
     }
     let inventoryItemId: string | null = null;
     if (product.trackInventory) {
-      const invItem = await db.inventoryItem.findFirst({ where: { productId: product.id, kind: "finished_good", deletedAt: null, isActive: true } });
-      if (!invItem) throw errors.business("Product stock is not configured yet", "موجودی این محصول هنوز پیکربندی نشده است.");
-      inventoryItemId = invItem.id;
+      inventoryItemId = invMap.get(product.id) ?? null;
+      if (!inventoryItemId) throw errors.business("Product stock is not configured yet", "موجودی این محصول هنوز پیکربندی نشده است.");
     }
     lines.push({
       productId: product.id,

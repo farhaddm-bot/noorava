@@ -12,6 +12,7 @@ type ActorLike = { userId: string; personId?: string | null } | null;
  * becomes `paid` ONLY via the verified gateway callback (D-020).
  */
 export const POST = route(async (req) => {
+  assertCsrf(req); // S7-03: mutating route — double-submit enforced like every other POST
   const parsed = checkoutSchema.safeParse(await readJson(req));
   if (!parsed.success) throw errors.validation("Invalid payload", zodIssues(parsed.error));
   const actor = (await getActor("public")) as ActorLike;

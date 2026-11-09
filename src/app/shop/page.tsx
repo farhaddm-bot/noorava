@@ -32,7 +32,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
           <span className="inline-block rounded-full bg-teal-50 px-4 py-1 text-xs font-bold text-teal-800">فروشگاه دست‌ساز</span>
           <h1 className="mt-3 text-2xl font-extrabold text-teal-950 md:text-3xl">هر محصول، یک پروندهٔ زندگی</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            {result.total > 0 ? `${toFa(result.total)} محصول دست‌ساز از همراهان نور` : "به‌زودی"}
+            {result.total > 0 ? `${toFa(result.total)} محصول دست‌ساز از همراهان نور` : "فروشگاه در حال آماده‌سازی است — به‌زودی محصولات دست‌ساز همراهان نور اینجا نمایش داده می‌شود."}
           </p>
         </div>
 

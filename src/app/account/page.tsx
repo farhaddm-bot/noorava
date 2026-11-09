@@ -23,30 +23,51 @@ export default async function AccountPage() {
   const actor = await requireActorPage("public", "/account");
   const unread = await unreadCount(actor.userId);
 
+  const codes = actor.roles.map((r) => r.code);
+  const has = (...needles: string[]) => codes.some((c) => needles.includes(c));
+  const isPrivileged = has("SUPER_ADMIN", "CEO");
   const tiles = [
     {
       href: "/account/donations",
       title: "کمک‌های من",
       desc: "تاریخچه کمک، رسیدها و پرونده‌های حمایتی‌شده",
       icon: HeartHandshake,
+      show: true,
     },
     {
       href: "/account/recurring",
       title: "کمک مستمر",
       desc: "طرح‌های ماهانه، توقف/ادامه و تاریخچه شارژ",
       icon: RefreshCcw,
+      show: has("DONOR", "CORPORATE_SPONSOR", "CORPORATE_REPRESENTATIVE") || isPrivileged,
     },
     {
       href: "/account/sponsorship",
       title: "پرتال حامی سازمانی",
       desc: "قراردادها، اقساط، اسناد و گزارش سازمان حامی",
       icon: Building2,
+      show: has("CORPORATE_SPONSOR", "CORPORATE_REPRESENTATIVE") || isPrivileged,
+    },
+    {
+      href: "/account/beneficiary",
+      title: "همراه نور",
+      desc: "وضعیت پرونده، پیگیری‌ها و اطلاعات پشتیبان",
+      icon: HeartHandshake,
+      show: has("BENEFICIARY") || isPrivileged,
+    },
+    {
+      href: "/account/producer",
+      title: "پرتال تولیدگر",
+      desc: "سفارش‌های تولید، محصولات و تسویه‌ها",
+      icon: Building2,
+      show: has("PRODUCER") || isPrivileged,
     },
     {
       href: "/account/profile",
       title: "پروفایل",
       desc: "مشاهده و ویرایش اطلاعات هویتی",
       icon: UserRound,
+      show: true,
     },
     {
       href: "/account/security",
@@ -84,7 +105,7 @@ export default async function AccountPage() {
       </Card>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {tiles.map((t) => (
+        {tiles.filter((t) => t.show).map((t) => (
           <Link key={t.href} href={t.href} className="group rounded-2xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
             <t.icon className="h-6 w-6 text-primary" />
             <h3 className="mt-3 font-bold group-hover:text-primary">{t.title}</h3>

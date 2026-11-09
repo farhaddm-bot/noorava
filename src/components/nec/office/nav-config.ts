@@ -42,7 +42,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelFa: "همراهان نور", href: "/office/beneficiaries", permission: "beneficiary.view" },
       { labelFa: "پرونده‌های حمایتی", href: "/office/cases", permission: "case.view" },
       { labelFa: "خانوارها", href: "/office/households", permission: "household.manage" },
-      { labelFa: "درخواست‌های کمک", permission: "helprequest.view", stage: 7 },
     ],
   },
   {

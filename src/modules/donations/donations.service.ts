@@ -27,7 +27,7 @@ import {
   redactCallbackPayload,
   type CallbackParams,
 } from "@/modules/donations/gateway";
-import { autoAllocateRestricted, allocatedBalance } from "@/modules/donations/allocations.service";
+import { autoAllocateRestricted, allocatedBalance, type DbClient } from "@/modules/donations/allocations.service";
 import { dispatchNotification, notifyRoleUsers } from "@/modules/donations/notify.service";
 
 export const DONATION_TYPES = ["general", "case", "campaign", "recurring", "corporate", "in_kind"] as const;
@@ -295,12 +295,23 @@ export async function handlePaymentCallback(
     }
 
     // --- Donation subject (Stage 3) ---------------------------------------
-    const donation = await db.donation.update({
-      where: { id: tx.donationId! },
-      data: { status: "verified", verifiedAt: new Date() },
+    // S7-I3: verified + receipt + auto-allocation commit ATOMICALLY; the
+    // ledger bridge and notifications are post-commit best-effort (posting is
+    // idempotent with the sync back-fill, receipts/allocation re-run safely).
+    const donationId = tx.donationId!;
+    const { donation, receipt, alloc } = await db.$transaction(async (trx) => {
+      const donation = await trx.donation.update({
+        where: { id: donationId },
+        data: { status: "verified", verifiedAt: new Date() },
+      });
+      const receipt = await issueReceipt(donation.id, null, meta, trx);
+      const alloc = await autoAllocateRestricted(donation.id, meta, trx);
+      return { donation, receipt, alloc };
     });
-    const receipt = await issueReceipt(donation.id, null, meta);
-    await autoAllocateRestricted(donation.id, meta);
+    if (alloc?.targetType === "campaign" && alloc.campaignId) {
+      const { checkCampaignMilestones } = await import("@/modules/donations/allocations.service");
+      await checkCampaignMilestones(alloc.campaignId).catch(() => undefined);
+    }
     // Stage 5 bridge: best-effort ledger posting (income | restricted fund).
     const { tryPost, postDonationIncome } = await import("@/modules/finance/posting.service");
     await tryPost(() => postDonationIncome(donation.id, meta), `Donation:${donation.id}`);
@@ -365,15 +376,29 @@ export async function handlePaymentCallback(
   return { subjectType: "donation", donationNo: tx.donation?.donationNo, donationId: tx.donationId ?? undefined, status: "failed" };
 }
 
-/** Expire stale initiated transactions (lazy sweep on status reads). */
-export async function expireStaleTransactions(): Promise<number> {
+/** Expire stale initiated transactions (lazy sweep on status reads).
+ *  S7-P2: throttled to once per minute — the public result-poller fires every
+ *  ~2.5s and previously re-ran the full sweep on EVERY poll; status flips are
+ *  also batched via updateMany before the per-order cancel work. */
+let lastExpireSweepAt = 0;
+const EXPIRE_SWEEP_MIN_INTERVAL_MS = 60_000;
+
+export async function expireStaleTransactions(force = false): Promise<number> {
+  const now = Date.now();
+  if (!force && now - lastExpireSweepAt < EXPIRE_SWEEP_MIN_INTERVAL_MS) return 0;
+  lastExpireSweepAt = now;
   const stale = await db.paymentTransaction.findMany({
     where: { status: { in: ["initiated", "redirected"] }, expiresAt: { lt: new Date() } },
     select: { id: true, donationId: true, orderId: true, subjectType: true },
     take: 200,
   });
+  if (stale.length === 0) return 0;
+  // Batch the status flip; order/donation side effects remain per-row.
+  await db.paymentTransaction.updateMany({
+    where: { id: { in: stale.map((s) => s.id) }, status: { in: ["initiated", "redirected"] } },
+    data: { status: "expired", failureReason: "expired" },
+  });
   for (const tx of stale) {
-    await db.paymentTransaction.update({ where: { id: tx.id }, data: { status: "expired", failureReason: "expired" } });
     if (tx.subjectType === "order" && tx.orderId) {
       const order = await db.order.findUnique({ where: { id: tx.orderId }, select: { id: true, status: true } });
       if (order && order.status === "pending_payment") {
@@ -394,10 +419,11 @@ export async function expireStaleTransactions(): Promise<number> {
 // ---------------------------------------------------------------------------
 // Receipts
 // ---------------------------------------------------------------------------
-export async function issueReceipt(donationId: string, issuedById: string | null, meta: RequestMeta) {
-  const existing = await db.donationReceipt.findUnique({ where: { donationId } });
+export async function issueReceipt(donationId: string, issuedById: string | null, meta: RequestMeta, client?: DbClient) {
+  const dbc = client ?? db;
+  const existing = await dbc.donationReceipt.findUnique({ where: { donationId } });
   if (existing) return existing;
-  const donation = await db.donation.findUnique({
+  const donation = await dbc.donation.findUnique({
     where: { id: donationId },
     include: { donorProfile: { include: { person: { select: { firstName: true, lastName: true } } } } },
   });
@@ -407,7 +433,7 @@ export async function issueReceipt(donationId: string, issuedById: string | null
     : donation.donorProfile
       ? `${donation.donorProfile.person.firstName} ${donation.donorProfile.person.lastName}`
       : donation.donorNameSnapshot || "خیر";
-  const receipt = await db.donationReceipt.create({
+  const receipt = await dbc.donationReceipt.create({
     data: {
       receiptNo: await nextReceiptNo(),
       donationId,
@@ -424,7 +450,7 @@ export async function issueReceipt(donationId: string, issuedById: string | null
     after: { receiptNo: receipt.receiptNo, donationNo: donation.donationNo },
     requestId: meta.requestId,
     ip: meta.ip,
-  });
+  }, dbc);
   return receipt;
 }
 
@@ -434,9 +460,10 @@ export async function issueReceipt(donationId: string, issuedById: string | null
 export interface OfficeDonationInput {
   donorProfileId?: string;
   guest?: { firstName: string; lastName: string; phone: string; email?: string };
-  type: "general" | "case" | "campaign" | "corporate" | "in_kind";
+  type: "general" | "case" | "campaign" | "program" | "corporate" | "in_kind";
   caseId?: string;
   campaignId?: string;
+  programId?: string;
   sponsorId?: string;
   channel: Exclude<(typeof DONATION_CHANNELS)[number], "online_gateway" | "recurring_auto">;
   isAnonymous?: boolean;
@@ -468,6 +495,16 @@ export async function recordOfficeDonation(input: OfficeDonationInput, actor: { 
       throw errors.business("Campaign is not accepting donations", "کمپین مقصد پذیرش کمک نیست.");
     }
   }
+  if (input.type === "program") {
+    // Stage 7: program-restricted gifts are recorded by the office (public
+    // online checkout stays case/campaign/general). Auto-allocated to the
+    // program on verification (allocations.service autoAllocateRestricted).
+    if (!input.programId) throw errors.validationFa("programId required", "شناسهٔ برنامه الزامی است.");
+    const p = await db.empowermentProgram.findUnique({ where: { id: input.programId }, select: { status: true } });
+    if (!p || !["active", "paused", "completed"].includes(p.status)) {
+      throw errors.business("Program is not accepting donations", "برنامهٔ مقصد پذیرش کمک نیست.");
+    }
+  }
   if (input.type === "case" && input.caseId) {
     const c = await db.supportCase.findUnique({ where: { id: input.caseId }, select: { status: true } });
     if (!c || ["closed", "rejected", "suspended"].includes(c.status)) {
@@ -475,7 +512,7 @@ export async function recordOfficeDonation(input: OfficeDonationInput, actor: { 
     }
   }
 
-  const restriction = input.type === "case" ? "case" : input.type === "campaign" ? "campaign" : "unrestricted";
+  const restriction = input.type === "case" ? "case" : input.type === "campaign" ? "campaign" : input.type === "program" ? "program" : "unrestricted";
   const donation = await db.donation.create({
     data: {
       donationNo: await nextDonationNo(),
@@ -485,6 +522,7 @@ export async function recordOfficeDonation(input: OfficeDonationInput, actor: { 
       restriction,
       caseId: input.caseId ?? null,
       campaignId: input.campaignId ?? null,
+      programId: input.type === "program" ? input.programId ?? null : null,
       isMonetary: !isInKind,
       amountToman: isInKind ? 0 : input.amountToman!,
       inKindDescription: isInKind ? input.inKindDescription : null,
@@ -500,7 +538,12 @@ export async function recordOfficeDonation(input: OfficeDonationInput, actor: { 
       note: input.note,
     },
   });
-  const receipt = await issueReceipt(donation.id, actor.userId, meta);
+  // S7-I3: office-recorded donation + receipt + auto-allocation are atomic.
+  const { receipt, alloc } = await db.$transaction(async (tx) => {
+    const receipt = await issueReceipt(donation.id, actor.userId, meta, tx);
+    const alloc = await autoAllocateRestricted(donation.id, meta, tx);
+    return { receipt, alloc };
+  });
   await audit({
     actorUserId: actor.userId,
     action: "donation.recorded_office",
@@ -510,7 +553,10 @@ export async function recordOfficeDonation(input: OfficeDonationInput, actor: { 
     requestId: meta.requestId,
     ip: meta.ip,
   });
-  await autoAllocateRestricted(donation.id, meta);
+  if (alloc?.targetType === "campaign" && alloc.campaignId) {
+    const { checkCampaignMilestones } = await import("@/modules/donations/allocations.service");
+    await checkCampaignMilestones(alloc.campaignId).catch(() => undefined);
+  }
   // Stage 5 bridge: best-effort ledger posting for office-recorded gifts.
   const { tryPost, postDonationIncome } = await import("@/modules/finance/posting.service");
   await tryPost(() => postDonationIncome(donation.id, meta), `Donation:${donation.id}`);

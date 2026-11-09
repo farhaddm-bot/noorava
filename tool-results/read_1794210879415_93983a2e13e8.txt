@@ -1,0 +1,677 @@
+     1→/**
+     2→ * Support Case service (Stage 2 §6–8) — configurable workflow, authorized
+     3→ * transitions, social-worker scoping, separation of duties on approvals,
+     4→ * follow-up tasks, assistance (paid amounts), full timeline.
+     5→ */
+     6→import { db } from "@/lib/db";
+     7→import { errors } from "@/lib/errors";
+     8→import { audit } from "@/modules/identity/audit.service";
+     9→import type { RequestMeta } from "@/modules/identity/auth.service";
+    10→import { nextCaseNo } from "@/modules/codes";
+    11→import { notify } from "@/modules/identity/notifications.service";
+    12→
+    13→export const CASE_STATUSES = [
+    14→  "registered", "initial_review", "social_assessment", "document_verification",
+    15→  "financial_evaluation", "awaiting_approval", "approved", "funding", "in_delivery",
+    16→  "follow_up", "suspended", "returned", "closed", "rejected",
+    17→] as const;
+    18→
+    19→/**
+    20→ * Configurable workflow (§7). Values = allowed target statuses. Rejection is
+    21→ * possible until approval; return sends the case back to initial review;
+    22→ * suspend freezes active funding/delivery; reopen from closed/rejected.
+    23→ */
+    24→export const CASE_WORKFLOW: Record<string, string[]> = {
+    25→  registered: ["initial_review", "rejected"],
+    26→  initial_review: ["social_assessment", "returned", "rejected"],
+    27→  social_assessment: ["document_verification", "returned", "rejected"],
+    28→  document_verification: ["financial_evaluation", "returned", "rejected"],
+    29→  financial_evaluation: ["awaiting_approval", "returned", "rejected"],
+    30→  awaiting_approval: ["approved", "rejected", "returned"],
+    31→  approved: ["funding", "suspended"],
+    32→  funding: ["in_delivery", "suspended"],
+    33→  in_delivery: ["follow_up", "suspended"],
+    34→  follow_up: ["closed", "suspended"],
+    35→  suspended: ["approved", "follow_up", "closed", "rejected"],
+    36→  returned: ["initial_review", "closed", "rejected"],
+    37→  closed: ["follow_up"], // reopen
+    38→  rejected: ["registered"], // reopen
+    39→};
+    40→
+    41→/** Required permission per transition target. */
+    42→export const CASE_TRANSITION_PERMISSION: Record<string, string> = {
+    43→  approved: "case.approve",
+    44→  closed: "case.close",
+    45→  rejected: "case.approve", // rejection is an authority decision (matrix §3.3)
+    46→  // All other transitions are worker/manager work → case.update
+    47→};
+    48→
+    49→const CASE_STATUS_FA: Record<string, string> = {
+    50→  registered: "ثبت‌شده", initial_review: "بررسی اولیه", social_assessment: "ارزیابی اجتماعی",
+    51→  document_verification: "بررسی مدارک", financial_evaluation: "ارزیابی مالی",
+    52→  awaiting_approval: "در انتظار تأیید", approved: "تأییدشده", funding: "تأمین اعتبار",
+    53→  in_delivery: "در حال پرداخت/تحویل", follow_up: "پیگیری", suspended: "معلق",
+    54→  returned: "بازگشت‌خورده", closed: "بسته‌شده", rejected: "ردشده",
+    55→};
+    56→export function caseStatusFa(s: string): string {
+    57→  return CASE_STATUS_FA[s] ?? s;
+    58→}
+    59→
+    60→export const CASE_PRIORITIES = ["low", "medium", "high", "urgent"] as const;
+    61→const PRIORITY_FA: Record<string, string> = { low: "کم", medium: "متوسط", high: "زیاد", urgent: "فوری" };
+    62→export function casePriorityFa(p: string): string {
+    63→  return PRIORITY_FA[p] ?? p;
+    64→}
+    65→
+    66→// ---------------------------------------------------------------------------
+    67→// Scope (§8): plain social workers see only cases assigned to them unless a
+    68→// manager/admin role with global scope grants more.
+    69→// ---------------------------------------------------------------------------
+    70→const GLOBAL_CASE_VIEWERS = ["SUPER_ADMIN", "CEO", "SOCIAL_WORK_MANAGER", "OPERATIONS_MANAGER", "AUDITOR", "FINANCE_MANAGER", "REPORT_VIEWER"];
+    71→
+    72→export function caseScopeWhere(actor: { userId: string; roles: Array<{ code: string; scopeType: string; scopeId: string }> }) {
+    73→  const hasGlobal = actor.roles.some((r) => r.scopeType === "global" && GLOBAL_CASE_VIEWERS.includes(r.code));
+    74→  if (hasGlobal) return {};
+    75→  const deptScopes = actor.roles.filter((r) => r.scopeType === "department" && r.scopeId).map((r) => r.scopeId);
+    76→  if (deptScopes.length > 0) {
+    77→    return {
+    78→      OR: [
+    79→        { assignments: { some: { socialWorkerId: actor.userId, unassignedAt: null } } },
+    80→        { assignments: { some: { unassignedAt: null, socialWorker: { staffMembership: { departmentId: { in: deptScopes } } } } } },
+    81→      ],
+    82→    };
+    83→  }
+    84→  // Assigned-only
+    85→  return { assignments: { some: { socialWorkerId: actor.userId, unassignedAt: null } } };
+    86→}
+    87→
+    88→async function approvalThresholdToman(): Promise<number> {
+    89→  const row = await db.systemSetting.findUnique({ where: { key: "cases.approval_threshold_toman" } });
+    90→  const v = row ? Number(JSON.parse(row.valueJson)) : 20_000_000;
+    91→  return Number.isFinite(v) ? v : 20_000_000;
+    92→}
+    93→
+    94→function recomputePaid(paidAgg: { _sum: { amountToman: number | null } } | null): number {
+    95→  return paidAgg?._sum.amountToman ?? 0;
+    96→}
+    97→
+    98→// ---------------------------------------------------------------------------
+    99→// Reads
+   100→// ---------------------------------------------------------------------------
+   101→export async function listCases(
+   102→  actor: { userId: string; roles: Array<{ code: string; scopeType: string; scopeId: string }> },
+   103→  opts: { q?: string; status?: string; category?: string; priority?: string; assignee?: string; mine?: boolean; page: number; pageSize: number },
+   104→) {
+   105→  const where = {
+   106→    ...caseScopeWhere(actor),
+   107→    ...(opts.status ? { status: opts.status } : {}),
+   108→    ...(opts.category ? { categoryCode: opts.category } : {}),
+   109→    ...(opts.priority ? { priority: opts.priority } : {}),
+   110→    ...(opts.assignee ? { assignments: { some: { socialWorkerId: opts.assignee, unassignedAt: null } } } : {}),
+   111→    ...(opts.mine ? { assignments: { some: { socialWorkerId: actor.userId, unassignedAt: null } } } : {}),
+   112→    ...(opts.q
+   113→      ? {
+   114→          OR: [
+   115→            { caseNo: { contains: opts.q } },
+   116→            { title: { contains: opts.q } },
+   117→            { beneficiary: { person: { OR: [{ firstName: { contains: opts.q } }, { lastName: { contains: opts.q } }] } } },
+   118→          ],
+   119→        }
+   120→      : {}),
+   121→  };
+   122→  const [total, rows] = await Promise.all([
+   123→    db.supportCase.count({ where }),
+   124→    db.supportCase.findMany({
+   125→      where,
+   126→      include: {
+   127→        beneficiary: { include: { person: { select: { firstName: true, lastName: true } } } },
+   128→        assignments: { where: { unassignedAt: null }, select: { socialWorkerId: true, isPrimary: true } },
+   129→      },
+   130→      orderBy: [{ priority: "desc" }, { openedAt: "desc" }],
+   131→      skip: (opts.page - 1) * opts.pageSize,
+   132→      take: opts.pageSize,
+   133→    }),
+   134→  ]);
+   135→  return {
+   136→    total,
+   137→    rows: rows.map((c) => ({
+   138→      id: c.id,
+   139→      caseNo: c.caseNo,
+   140→      title: c.title,
+   141→      categoryCode: c.categoryCode,
+   142→      status: c.status,
+   143→      statusFa: caseStatusFa(c.status),
+   144→      priority: c.priority,
+   145→      priorityFa: casePriorityFa(c.priority),
+   146→      beneficiaryName: `${c.beneficiary.person.firstName} ${c.beneficiary.person.lastName}`,
+   147→      beneficiaryId: c.beneficiaryId,
+   148→      beneficiaryCode: c.beneficiary.beneficiaryCode,
+   149→      requestedAmountToman: c.requestedAmountToman,
+   150→      approvedAmountToman: c.approvedAmountToman,
+   151→      paidAmountToman: c.paidAmountToman,
+   152→      openedAt: c.openedAt,
+   153→      workerIds: c.assignments.map((a) => a.socialWorkerId),
+   154→    })),
+   155→  };
+   156→}
+   157→
+   158→export async function getCase(
+   159→  caseId: string,
+   160→  actor: { userId: string; roles: Array<{ code: string; scopeType: string; scopeId: string }> },
+   161→  canSeeSensitive: boolean,
+   162→) {
+   163→  const c = await db.supportCase.findFirst({
+   164→    where: { id: caseId, ...caseScopeWhere(actor) },
+   165→    include: {
+   166→      beneficiary: { include: { person: { select: { id: true, firstName: true, lastName: true, phone: true, nationalId: true } } } },
+   167→      statusHistory: { orderBy: { at: "desc" } },
+   168→      assignments: { where: { unassignedAt: null } },
+   169→      assessments: { orderBy: { assessedAt: "desc" } },
+   170→      approvals: { orderBy: { decidedAt: "desc" } },
+   171→      tasks: { orderBy: { dueAt: "asc" } },
+   172→      documents: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
+   173→      assistance: { orderBy: { createdAt: "desc" } },
+   174→      interactions: { orderBy: { occurredAt: "desc" }, take: 30 },
+   175→    },
+   176→  });
+   177→  if (!c) throw errors.notFound();
+   178→  const remaining = Math.max(0, (c.approvedAmountToman ?? 0) - c.paidAmountToman);
+   179→  return {
+   180→    id: c.id,
+   181→    caseNo: c.caseNo,
+   182→    title: c.title,
+   183→    description: c.description,
+   184→    categoryCode: c.categoryCode,
+   185→    priority: c.priority,
+   186→    priorityFa: casePriorityFa(c.priority),
+   187→    status: c.status,
+   188→    statusFa: caseStatusFa(c.status),
+   189→    requestedAmountToman: c.requestedAmountToman,
+   190→    estimatedCostToman: c.estimatedCostToman,
+   191→    approvedAmountToman: c.approvedAmountToman,
+   192→    collectedAmountToman: c.collectedAmountToman,
+   193→    paidAmountToman: c.paidAmountToman,
+   194→    remainingAmountToman: remaining,
+   195→    relatedCampaignId: c.relatedCampaignId,
+   196→    closureReason: c.closureReason,
+   197→    openedAt: c.openedAt,
+   198→    closedAt: c.closedAt,
+   199→    createdById: c.createdById,
+   200→    version: c.version,
+   201→    beneficiary: {
+   202→      id: c.beneficiary.id,
+   203→      beneficiaryCode: c.beneficiary.beneficiaryCode,
+   204→      name: `${c.beneficiary.person.firstName} ${c.beneficiary.person.lastName}`,
+   205→      personId: c.beneficiary.personId,
+   206→      phone: c.beneficiary.person.phone,
+   207→      nationalId: canSeeSensitive ? c.beneficiary.person.nationalId : null,
+   208→    },
+   209→    statusHistory: c.statusHistory.map((h) => ({ id: h.id, from: h.fromStatus, to: h.toStatus, reason: h.reason, actorId: h.actorId, at: h.at })),
+   210→    assignments: c.assignments.map((a) => ({ id: a.id, socialWorkerId: a.socialWorkerId, isPrimary: a.isPrimary, assignedAt: a.assignedAt })),
+   211→    assessments: c.assessments.map((a) => ({
+   212→      id: a.id, kind: a.kind, assessorId: a.assessorId, assessedAt: a.assessedAt,
+   213→      needsSummary: canSeeSensitive ? a.needsSummary : null,
+   214→      recommendation: a.recommendation, result: a.result,
+   215→      sensitiveMasked: !canSeeSensitive,
+   216→    })),
+   217→    approvals: c.approvals.map((a) => ({ id: a.id, level: a.level, approverId: a.approverId, decision: a.decision, note: a.note, decidedAt: a.decidedAt })),
+   218→    tasks: c.tasks.map((t) => ({
+   219→      id: t.id, title: t.title, kind: t.kind, dueAt: t.dueAt, assignedToId: t.assignedToId,
+   220→      status: t.status, doneAt: t.doneAt, overdue: t.status === "open" && t.dueAt < new Date(),
+   221→    })),
+   222→    documents: c.documents.map((d) => ({ id: d.id, kind: d.kind, mimeType: d.mimeType, sizeBytes: d.sizeBytes, createdAt: d.createdAt })),
+   223→    assistance: c.assistance.map((a) => ({
+   224→      id: a.id, kind: a.kind, description: a.description, amountToman: a.amountToman,
+   225→      status: a.status, approvedById: a.approvedById, disbursedAt: a.disbursedAt, proposedById: a.proposedById,
+   226→    })),
+   227→    interactions: c.interactions.map((i) => ({ id: i.id, kind: i.kind, summary: i.summary, occurredAt: i.occurredAt, actorId: i.actorId })),
+   228→    allowedTransitions: CASE_WORKFLOW[c.status] ?? [],
+   229→    approvalThresholdToman: await approvalThresholdToman(),
+   230→    timeline: await getCaseTimeline(caseId, actor),
+   231→  };
+   232→}
+   233→
+   234→/** Case timeline (§6): merged status changes, approvals, tasks, documents. */
+   235→export async function getCaseTimeline(caseId: string, actor: { userId: string; roles: Array<{ code: string; scopeType: string }> }) {
+   236→  const c = await db.supportCase.findFirst({
+   237→    where: { id: caseId, ...caseScopeWhere(actor) },
+   238→    include: {
+   239→      statusHistory: { orderBy: { at: "asc" } },
+   240→      approvals: { orderBy: { decidedAt: "asc" } },
+   241→      assessments: { orderBy: { assessedAt: "asc" } },
+   242→      tasks: { orderBy: { dueAt: "asc" } },
+   243→      assistance: { orderBy: { createdAt: "asc" } },
+   244→    },
+   245→  });
+   246→  if (!c) throw errors.notFound();
+   247→  const events: Array<{ at: Date; kind: string; titleFa: string; detail?: string | null }> = [
+   248→    { at: c.openedAt, kind: "opened", titleFa: "ثبت پرونده" },
+   249→    ...c.statusHistory.map((h) => ({ at: h.at, kind: "status", titleFa: `تغییر وضعیت: ${caseStatusFa(h.fromStatus) || "—"} → ${caseStatusFa(h.toStatus)}`, detail: h.reason })),
+   250→    ...c.assessments.map((a) => ({ at: a.assessedAt, kind: "assessment", titleFa: `ارزیابی ${assessmentKindFa(a.kind)}`, detail: a.recommendation })),
+   251→    ...c.approvals.map((a) => ({ at: a.decidedAt, kind: "approval", titleFa: a.decision === "approved" ? `تأیید (${a.level})` : "رد در بررسی", detail: a.note })),
+   252→    ...c.tasks.map((t) => ({ at: t.dueAt, kind: "task", titleFa: `کار پیگیری: ${t.title}`, detail: t.status === "done" ? "انجام‌شده" : t.status === "open" ? "در جریان" : "لغوشده" })),
+   253→    ...c.assistance.map((a) => ({ at: a.disbursedAt ?? a.createdAt, kind: "assistance", titleFa: a.status === "disbursed" ? `پرداخت ${a.kind === "cash" ? "نقدی" : a.kind === "goods" ? "کالا" : "خدمت"}` : `پیشنهاد کمک (${a.status === "proposed" ? "در انتظار تأیید" : a.status === "approved" ? "تأییدشده" : a.status})`, detail: a.description })),
+   254→    ...(c.closedAt ? [{ at: c.closedAt, kind: "closed", titleFa: "بستن پرونده", detail: c.closureReason }] : []),
+   255→  ];
+   256→  return events.sort((a, b) => a.at.getTime() - b.at.getTime());
+   257→}
+   258→
+   259→export function assessmentKindFa(k: string): string {
+   260→  return ({ social: "اجتماعی", document: "مدارک", financial: "مالی" })[k] ?? k;
+   261→}
+   262→
+   263→// ---------------------------------------------------------------------------
+   264→// Writes
+   265→// ---------------------------------------------------------------------------
+   266→export interface CaseInput {
+   267→  beneficiaryId: string;
+   268→  categoryCode: string;
+   269→  title: string;
+   270→  description: string;
+   271→  priority?: string;
+   272→  requestedAmountToman?: number;
+   273→  estimatedCostToman?: number;
+   274→  assignedSocialWorkerId?: string;
+   275→  relatedCampaignId?: string;
+   276→}
+   277→
+   278→async function assertCategory(categoryCode: string) {
+   279→  const lookup = await db.lookupValue.findUnique({ where: { family_code: { family: "case_category", code: categoryCode } } });
+   280→  if (!lookup || !lookup.isActive) {
+   281→    throw errors.validation("Unknown case category", [{ field: "categoryCode", rule: "lookup", expected: "case_category" }]);
+   282→  }
+   283→}
+   284→
+   285→export async function createCase(input: CaseInput, actor: { userId: string; permissions: Set<string> }, meta: RequestMeta) {
+   286→  await assertCategory(input.categoryCode);
+   287→  const b = await db.beneficiary.findFirst({ where: { id: input.beneficiaryId, deletedAt: null } });
+   288→  if (!b) throw errors.notFound("Beneficiary not found");
+   289→  if (input.priority && !(CASE_PRIORITIES as readonly string[]).includes(input.priority)) {
+   290→    throw errors.validation("Invalid priority", [{ field: "priority", rule: "enum", expected: CASE_PRIORITIES.join("|") }]);
+   291→  }
+   292→  const c = await db.supportCase.create({
+   293→    data: {
+   294→      caseNo: await nextCaseNo(),
+   295→      beneficiaryId: input.beneficiaryId,
+   296→      categoryCode: input.categoryCode,
+   297→      title: input.title.trim(),
+   298→      description: input.description.trim(),
+   299→      priority: input.priority ?? "medium",
+   300→      status: "registered",
+   301→      requestedAmountToman: input.requestedAmountToman,
+   302→      estimatedCostToman: input.estimatedCostToman,
+   303→      assignedSocialWorkerId: input.assignedSocialWorkerId,
+   304→      relatedCampaignId: input.relatedCampaignId,
+   305→      createdById: actor.userId,
+   306→      ...(input.assignedSocialWorkerId
+   307→        ? { assignments: { create: { socialWorkerId: input.assignedSocialWorkerId, isPrimary: true, assignedById: actor.userId } } }
+   308→        : {}),
+   309→    },
+   310→  });
+   311→  await db.caseStatusHistory.create({
+   312→    data: { caseId: c.id, fromStatus: "", toStatus: "registered", reason: "ثبت پرونده", actorId: actor.userId },
+   313→  });
+   314→  await audit({
+   315→    actorUserId: actor.userId,
+   316→    action: "case.created",
+   317→    entityType: "SupportCase",
+   318→    entityId: c.id,
+   319→    after: { caseNo: c.caseNo, categoryCode: input.categoryCode, beneficiaryId: input.beneficiaryId },
+   320→    requestId: meta.requestId,
+   321→    ip: meta.ip,
+   322→    userAgent: meta.userAgent,
+   323→  });
+   324→  return { caseId: c.id, caseNo: c.caseNo };
+   325→}
+   326→
+   327→export async function updateCase(
+   328→  caseId: string,
+   329→  actor: { userId: string; permissions: Set<string>; roles: Array<{ code: string; scopeType: string }> },
+   330→  input: Partial<Pick<CaseInput, "title" | "description" | "priority" | "requestedAmountToman" | "estimatedCostToman" | "assignedSocialWorkerId">> & { version: number },
+   331→  meta: RequestMeta,
+   332→) {
+   333→  const c = await db.supportCase.findFirst({ where: { id: caseId, ...caseScopeWhere(actor) } });
+   334→  if (!c) throw errors.notFound();
+   335→  if (!actor.permissions.has("case.update")) throw errors.permission("Missing permission case.update");
+   336→  if (c.version !== input.version) {
+   337→    throw errors.conflict("Case changed by someone else", "پرونده توسط کاربر دیگری تغییر کرده است.");
+   338→  }
+   339→  if (["closed", "rejected"].includes(c.status)) {
+   340→    throw errors.business("Closed cases cannot be edited; reopen first", "پرونده بسته/ردشده قابل ویرایش نیست. ابتدا آن را بازگشایی کنید.");
+   341→  }
+   342→  const before = { title: c.title, priority: c.priority, requestedAmountToman: c.requestedAmountToman, estimatedCostToman: c.estimatedCostToman };
+   343→  const updated = await db.supportCase.update({
+   344→    where: { id: caseId },
+   345→    data: {
+   346→      ...(input.title !== undefined ? { title: input.title.trim() } : {}),
+   347→      ...(input.description !== undefined ? { description: input.description.trim() } : {}),
+   348→      ...(input.priority !== undefined ? { priority: input.priority } : {}),
+   349→      ...(input.requestedAmountToman !== undefined ? { requestedAmountToman: input.requestedAmountToman } : {}),
+   350→      ...(input.estimatedCostToman !== undefined ? { estimatedCostToman: input.estimatedCostToman } : {}),
+   351→      version: { increment: 1 },
+   352→    },
+   353→  });
+   354→  await audit({
+   355→    actorUserId: actor.userId, action: "case.updated", entityType: "SupportCase", entityId: caseId,
+   356→    before, after: { title: updated.title, priority: updated.priority, version: updated.version },
+   357→    requestId: meta.requestId, ip: meta.ip, userAgent: meta.userAgent,
+   358→  });
+   359→  return { version: updated.version };
+   360→}
+   361→
+   362→/** Workflow transition with authorization + history (§7). */
+   363→export async function transitionCase(
+   364→  caseId: string,
+   365→  toStatus: string,
+   366→  reason: string | undefined,
+   367→  actor: { userId: string; permissions: Set<string>; roles: Array<{ code: string; scopeType: string }> },
+   368→  meta: RequestMeta,
+   369→) {
+   370→  const c = await db.supportCase.findFirst({ where: { id: caseId, ...caseScopeWhere(actor) } });
+   371→  if (!c) throw errors.notFound();
+   372→  const allowed = CASE_WORKFLOW[c.status] ?? [];
+   373→  if (!allowed.includes(toStatus)) {
+   374→    throw errors.business(
+   375→      `Transition ${c.status} -> ${toStatus} is not allowed by the workflow`,
+   376→      "این گذار در گردش‌کار مجاز نیست.",
+   377→    );
+   378→  }
+   379→  const requiredPermission = CASE_TRANSITION_PERMISSION[toStatus] ?? "case.update";
+   380→  if (!actor.permissions.has(requiredPermission)) {
+   381→    await audit({
+   382→      actorUserId: actor.userId, action: "access.denied", entityType: "Permission",
+   383→      entityId: requiredPermission, success: false, requestId: meta.requestId,
+   384→    });
+   385→    throw errors.permission(`Missing permission ${requiredPermission}`);
+   386→  }
+   387→  // Approval requires complete financial figures + an approved (not rejected) decision chain
+   388→  if (toStatus === "approved") {
+   389→    const latestApproval = await db.caseApproval.findFirst({ where: { caseId, decision: "approved" }, orderBy: { decidedAt: "desc" } });
+   390→    if (!latestApproval) {
+   391→      throw errors.business("An approval decision must be recorded before moving to approved", "پیش از تأیید، مصوبه‌ای ثبت نشده است.");
+   392→    }
+   393→    if (c.estimatedCostToman != null && c.estimatedCostToman >= (await approvalThresholdToman())) {
+   394→      const ceoApproved = await db.caseApproval.findFirst({
+   395→        where: { caseId, decision: "approved", level: "L2" },
+   396→      });
+   397→      if (!ceoApproved) {
+   398→        throw errors.business(
+   399→          "High-value case requires CEO (L2) approval",
+   400→          "پرونده‌های با مبلغ بالا به تأیید مدیرعامل (سطح ۲) نیاز دارند.",
+   401→        );
+   402→      }
+   403→    }
+   404→  }
+   405→  if (toStatus === "closed" && !reason) {
+   406→    throw errors.business("Closure reason required", "دلیل بستن پرونده الزامی است.");
+   407→  }
+   408→
+   409→  await db.caseStatusHistory.create({ data: { caseId, fromStatus: c.status, toStatus, reason, actorId: actor.userId } });
+   410→  await db.supportCase.update({
+   411→    where: { id: caseId },
+   412→    data: {
+   413→      status: toStatus,
+   414→      version: { increment: 1 },
+   415→      ...(toStatus === "closed" ? { closedAt: new Date(), closureReason: reason } : {}),
+   416→      ...(toStatus !== "closed" ? { closedAt: null } : {}),
+   417→    },
+   418→  });
+   419→  await audit({
+   420→    actorUserId: actor.userId,
+   421→    action: `case.status.${toStatus}`,
+   422→    entityType: "SupportCase",
+   423→    entityId: caseId,
+   424→    before: { status: c.status },
+   425→    after: { status: toStatus, reason: reason ?? null },
+   426→    requestId: meta.requestId,
+   427→    ip: meta.ip,
+   428→    userAgent: meta.userAgent,
+   429→  });
+   430→  // Notify the primary social worker on manager-side decisions
+   431→  if (c.assignedSocialWorkerId && c.assignedSocialWorkerId !== actor.userId) {
+   432→    await notify(
+   433→      c.assignedSocialWorkerId,
+   434→      `پرونده ${c.caseNo} به مرحله «${caseStatusFa(toStatus)}» رفت`,
+   435→      reason ?? "بدون توضیح",
+   436→      { link: `/office/cases/${caseId}`, entityType: "SupportCase", entityId: caseId },
+   437→    ).catch(() => undefined);
+   438→  }
+   439→  return { status: toStatus };
+   440→}
+   441→
+   442→// Assignments (§8)
+   443→export async function assignWorker(caseId: string, socialWorkerId: string, isPrimary: boolean, actor: { userId: string; permissions: Set<string> }, meta: RequestMeta) {
+   444→  if (!actor.permissions.has("case.assign")) throw errors.permission("Missing permission case.assign");
+   445→  const c = await db.supportCase.findUnique({ where: { id: caseId } });
+   446→  if (!c) throw errors.notFound();
+   447→  const membership = await db.staffMembership.findUnique({ where: { userId: socialWorkerId } });
+   448→  if (!membership || membership.status !== "active") {
+   449→    throw errors.business("Assignee must be an active staff member", "کارمند منتخب عضویت فعال ندارد.");
+   450→  }
+   451→  const existing = await db.caseAssignment.findUnique({ where: { caseId_socialWorkerId: { caseId, socialWorkerId } } });
+   452→  if (existing && !existing.unassignedAt) {
+   453→    throw errors.conflict("Worker already assigned", "این مددکار قبلاً به پرونده اختصاص یافته است.");
+   454→  }
+   455→  if (isPrimary) {
+   456→    await db.caseAssignment.updateMany({ where: { caseId, isPrimary: true, unassignedAt: null }, data: { isPrimary: false } });
+   457→  }
+   458→  if (existing) {
+   459→    await db.caseAssignment.update({ where: { id: existing.id }, data: { unassignedAt: null, isPrimary, assignedAt: new Date() } });
+   460→  } else {
+   461→    await db.caseAssignment.create({ data: { caseId, socialWorkerId, isPrimary, assignedById: actor.userId } });
+   462→  }
+   463→  await db.supportCase.update({ where: { id: caseId }, data: { assignedSocialWorkerId: c.assignedSocialWorkerId ?? socialWorkerId } });
+   464→  await audit({
+   465→    actorUserId: actor.userId, action: "case.assigned", entityType: "SupportCase", entityId: caseId,
+   466→    after: { socialWorkerId, isPrimary }, requestId: meta.requestId, ip: meta.ip,
+   467→  });
+   468→  await notify(socialWorkerId, `پرونده ${c.caseNo} به شما اختصاص یافت`, c.title, {
+   469→    link: `/office/cases/${caseId}`, entityType: "SupportCase", entityId: caseId,
+   470→  }).catch(() => undefined);
+   471→}
+   472→
+   473→export async function unassignWorker(caseId: string, assignmentId: string, actor: { userId: string; permissions: Set<string> }, meta: RequestMeta) {
+   474→  if (!actor.permissions.has("case.assign")) throw errors.permission("Missing permission case.assign");
+   475→  const a = await db.caseAssignment.findUnique({ where: { id: assignmentId } });
+   476→  if (!a || a.caseId !== caseId || a.unassignedAt) throw errors.notFound();
+   477→  await db.caseAssignment.update({ where: { id: assignmentId }, data: { unassignedAt: new Date() } });
+   478→  await audit({
+   479→    actorUserId: actor.userId, action: "case.unassigned", entityType: "SupportCase", entityId: caseId,
+   480→    before: { socialWorkerId: a.socialWorkerId }, requestId: meta.requestId, ip: meta.ip,
+   481→  });
+   482→}
+   483→
+   484→// Assessments (§7/§8)
+   485→export async function addAssessment(
+   486→  caseId: string,
+   487→  kind: string,
+   488→  data: { needsSummary?: string; recommendation?: string; result?: string },
+   489→  actor: { userId: string; permissions: Set<string>; roles: Array<{ code: string; scopeType: string }> },
+   490→  meta: RequestMeta,
+   491→) {
+   492→  if (!actor.permissions.has("case.assess")) throw errors.permission("Missing permission case.assess");
+   493→  const c = await db.supportCase.findFirst({ where: { id: caseId, ...caseScopeWhere(actor) } });
+   494→  if (!c) throw errors.notFound();
+   495→  if (!["social", "document", "financial"].includes(kind)) {
+   496→    throw errors.validation("Invalid assessment kind", [{ field: "kind", rule: "enum", expected: "social|document|financial" }]);
+   497→  }
+   498→  const row = await db.caseAssessment.create({
+   499→    data: { caseId, kind, assessorId: actor.userId, needsSummary: data.needsSummary, recommendation: data.recommendation, result: data.result },
+   500→  });
+   501→  await audit({
+   502→    actorUserId: actor.userId, action: "case.assessment.recorded", entityType: "SupportCase", entityId: caseId,
+   503→    after: { kind, result: data.result ?? null }, requestId: meta.requestId, ip: meta.ip, userAgent: meta.userAgent,
+   504→  });
+   505→  return row;
+   506→}
+   507→
+   508→// Approvals (SoD: approver != creator; threshold → CEO L2)
+   509→export async function recordApproval(
+   510→  caseId: string,
+   511→  decision: "approved" | "rejected",
+   512→  note: string | undefined,
+   513→  actor: { userId: string; permissions: Set<string>; roles: Array<{ code: string }> },
+   514→  meta: RequestMeta,
+   515→) {
+   516→  if (!actor.permissions.has("case.approve")) throw errors.permission("Missing permission case.approve");
+   517→  const c = await db.supportCase.findUnique({ where: { id: caseId } });
+   518→  if (!c) throw errors.notFound();
+   519→  if (c.createdById === actor.userId) {
+   520→    throw errors.business(
+   521→      "Separation of duties: the case creator cannot approve it",
+   522→      "تفکیک وظایف: ایجادکننده پرونده نمی‌تواند آن را تأیید کند.",
+   523→    );
+   524→  }
+   525→  const threshold = await approvalThresholdToman();
+   526→  const isHighValue = c.estimatedCostToman != null && c.estimatedCostToman >= threshold;
+   527→  const isCeo = actor.roles.includes("CEO");
+   528→  const level = isHighValue ? "L2" : "L1";
+   529→  if (level === "L2" && !isCeo) {
+   530→    throw errors.business(
+   531→      "High-value case approval requires the CEO role",
+   532→      "تأیید پرونده‌های با مبلغ بالا فقط توسط مدیرعامل مجاز است.",
+   533→    );
+   534→  }
+   535→  const already = await db.caseApproval.findFirst({
+   536→    where: { caseId, level, decision: "approved" },
+   537→  });
+   538→  if (already && decision === "approved") {
+   539→    throw errors.conflict(`Level ${level} approval already recorded`, `تأیید سطح ${level} قبلاً ثبت شده است.`);
+   540→  }
+   541→  const row = await db.caseApproval.create({ data: { caseId, level, approverId: actor.userId, decision, note } });
+   542→  await audit({
+   543→    actorUserId: actor.userId, action: `case.approval.${decision}`, entityType: "SupportCase", entityId: caseId,
+   544→    after: { level, note: note ?? null }, requestId: meta.requestId, ip: meta.ip, userAgent: meta.userAgent,
+   545→  });
+   546→  return row;
+   547→}
+   548→
+   549→// Tasks (follow-ups, §8)
+   550→export async function addTask(
+   551→  caseId: string,
+   552→  input: { title: string; kind?: string; dueAt: string; assignedToId?: string },
+   553→  actor: { userId: string; permissions: Set<string>; roles: Array<{ code: string; scopeType: string }> },
+   554→  meta: RequestMeta,
+   555→) {
+   556→  if (!actor.permissions.has("case.update")) throw errors.permission("Missing permission case.update");
+   557→  const c = await db.supportCase.findFirst({ where: { id: caseId, ...caseScopeWhere(actor) } });
+   558→  if (!c) throw errors.notFound();
+   559→  const t = await db.caseTask.create({
+   560→    data: {
+   561→      caseId,
+   562→      title: input.title.trim(),
+   563→      kind: input.kind ?? "follow_up",
+   564→      dueAt: new Date(input.dueAt),
+   565→      assignedToId: input.assignedToId ?? actor.userId,
+   566→      createdById: actor.userId,
+   567→    },
+   568→  });
+   569→  await audit({
+   570→    actorUserId: actor.userId, action: "case.task.added", entityType: "SupportCase", entityId: caseId,
+   571→    after: { title: t.title, dueAt: t.dueAt.toISOString() }, requestId: meta.requestId, ip: meta.ip,
+   572→  });
+   573→  return t;
+   574→}
+   575→
+   576→export async function completeTask(taskId: string, actor: { userId: string; permissions: Set<string> }, meta: RequestMeta) {
+   577→  if (!actor.permissions.has("case.update")) throw errors.permission("Missing permission case.update");
+   578→  const t = await db.caseTask.findUnique({ where: { id: taskId } });
+   579→  if (!t) throw errors.notFound();
+   580→  if (t.status !== "open") throw errors.business("Task not open", "این کار در وضعیت باز نیست.");
+   581→  await db.caseTask.update({ where: { id: taskId }, data: { status: "done", doneAt: new Date() } });
+   582→  await audit({
+   583→    actorUserId: actor.userId, action: "case.task.completed", entityType: "CaseTask", entityId: taskId,
+   584→    requestId: meta.requestId, ip: meta.ip,
+   585→  });
+   586→}
+   587→
+   588→/** Overdue open tasks (alerts, §8) — scoped to the actor. */
+   589→export async function overdueTasks(actor: { userId: string; roles: Array<{ code: string; scopeType: string }> }, take = 20) {
+   590→  const scope = caseScopeWhere(actor);
+   591→  return db.caseTask.findMany({
+   592→    where: { status: "open", dueAt: { lt: new Date() }, theCase: scope },
+   593→    include: { theCase: { select: { caseNo: true, title: true, priority: true } } },
+   594→    orderBy: { dueAt: "asc" },
+   595→    take,
+   596→  });
+   597→}
+   598→
+   599→// Assistance (paid amounts; ledger arrives Stage 4)
+   600→export async function proposeAssistance(
+   601→  caseId: string,
+   602→  input: { kind: string; description?: string; amountToman?: number },
+   603→  actor: { userId: string; permissions: Set<string>; roles: Array<{ code: string; scopeType: string }> },
+   604→  meta: RequestMeta,
+   605→) {
+   606→  if (!actor.permissions.has("assistance.propose")) throw errors.permission("Missing permission assistance.propose");
+   607→  const c = await db.supportCase.findFirst({ where: { id: caseId, ...caseScopeWhere(actor) } });
+   608→  if (!c) throw errors.notFound();
+   609→  if (!["cash", "goods", "service"].includes(input.kind)) {
+   610→    throw errors.validation("Invalid assistance kind", [{ field: "kind", rule: "enum", expected: "cash|goods|service" }]);
+   611→  }
+   612→  const a = await db.assistance.create({
+   613→    data: { caseId, kind: input.kind, description: input.description, amountToman: input.amountToman, proposedById: actor.userId },
+   614→  });
+   615→  await audit({
+   616→    actorUserId: actor.userId, action: "assistance.proposed", entityType: "SupportCase", entityId: caseId,
+   617→    after: { assistanceId: a.id, kind: input.kind, amountToman: input.amountToman ?? null },
+   618→    requestId: meta.requestId, ip: meta.ip,
+   619→  });
+   620→  return a;
+   621→}
+   622→
+   623→export async function decideAssistance(
+   624→  assistanceId: string,
+   625→  action: "approve" | "disburse",
+   626→  actor: { userId: string; permissions: Set<string> },
+   627→  meta: RequestMeta,
+   628→) {
+   629→  const a = await db.assistance.findUnique({ where: { id: assistanceId } });
+   630→  if (!a) throw errors.notFound();
+   631→  if (!actor.permissions.has("assistance.approve")) throw errors.permission("Missing permission assistance.approve");
+   632→  if (action === "approve") {
+   633→    if (a.status !== "proposed") throw errors.business("Assistance not in proposed state", "این پیشنهاد در وضعیت قابل تأیید نیست.");
+   634→    if (a.proposedById === actor.userId) {
+   635→      throw errors.business(
+   636→        "Separation of duties: the proposer cannot approve the assistance",
+   637→        "تفکیک وظایف: پیشنهاددهنده نمی‌تواند همان کمک را تأیید کند.",
+   638→      );
+   639→    }
+   640→    await db.assistance.update({ where: { id: assistanceId }, data: { status: "approved", approvedById: actor.userId, approvedAt: new Date() } });
+   641→  } else {
+   642→    if (a.status !== "approved") throw errors.business("Assistance not approved yet", "ابتدا کمک باید تأیید شود.");
+   643→    await db.assistance.update({ where: { id: assistanceId }, data: { status: "disbursed", disbursedAt: new Date() } });
+   644→    // Recompute paid amount on the case (single source of truth = Σ disbursed)
+   645→    const agg = await db.assistance.aggregate({ where: { caseId: a.caseId, status: "disbursed" }, _sum: { amountToman: true } });
+   646→    await db.supportCase.update({ where: { id: a.caseId }, data: { paidAmountToman: recomputePaid(agg) } });
+   647→  }
+   648→  await audit({
+   649→    actorUserId: actor.userId, action: `assistance.${action}d`, entityType: "Assistance", entityId: assistanceId,
+   650→    after: { amountToman: a.amountToman }, requestId: meta.requestId, ip: meta.ip,
+   651→  });
+   652→}
+   653→
+   654→/** Escalation of urgent cases (§8): priority → urgent + manager notifications. */
+   655→export async function escalateCase(caseId: string, actor: { userId: string; permissions: Set<string>; roles: Array<{ code: string; scopeType: string }> }, meta: RequestMeta) {
+   656→  if (!actor.permissions.has("case.update")) throw errors.permission("Missing permission case.update");
+   657→  const c = await db.supportCase.findFirst({ where: { id: caseId, ...caseScopeWhere(actor) } });
+   658→  if (!c) throw errors.notFound();
+   659→  await db.supportCase.update({ where: { id: caseId }, data: { priority: "urgent" } });
+   660→  const managers = await db.user.findMany({
+   661→    where: {
+   662→      status: "active",
+   663→      userRoles: { some: { role: { code: "SOCIAL_WORK_MANAGER" }, validTo: null } },
+   664→    },
+   665→    select: { id: true },
+   666→  });
+   667→  for (const m of managers) {
+   668→    await notify(m.id, `ارجاع پرونده فوری: ${c.caseNo}`, c.title, {
+   669→      link: `/office/cases/${caseId}`, entityType: "SupportCase", entityId: caseId,
+   670→    }).catch(() => undefined);
+   671→  }
+   672→  await audit({
+   673→    actorUserId: actor.userId, action: "case.escalated", entityType: "SupportCase", entityId: caseId,
+   674→    after: { priority: "urgent", notifiedManagers: managers.length }, requestId: meta.requestId, ip: meta.ip,
+   675→  });
+   676→}
+   677→

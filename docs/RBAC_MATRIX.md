@@ -473,3 +473,13 @@ permission, no internal table access.
 **P3 handling:** `Employee.baseSalaryToman` masked without `employee.salary.view`
 (payload field stripped; `salaryMasked` flag instead) and every unmasked read audited as
 `employee.salary.viewed`. Employee documents stay in private storage.
+
+## Stage 7 authorization additions
+
+| Subject | Boundary | Evidence |
+|---|---|---|
+| Task attachment readers | attachment must belong to the task in the URL (`task.view` alone is not sufficient for cross-task fetch) | `tasks.service.readTaskAttachment(taskId, docId)`; stage7 S-A regression |
+| Checkout clients | CSRF double-submit now enforced on `POST /shop/checkout` (same as all mutating routes) | stage7 S-A |
+| Role grant / revoke | takes effect on the NEXT request; revoke also revokes the user's sessions (401 or 403 on next call) | stage7 S-F |
+| Auth-token issuance | reset/verify tokens never returned by API in production — delivered via communication center | SECURITY S7-01; unit pin |
+| Ops probe | `/api/health` is deliberately unauthenticated but returns zero internal data | `src/app/api/health/route.ts` |

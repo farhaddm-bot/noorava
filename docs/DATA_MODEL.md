@@ -983,3 +983,15 @@ the only integer-Toman field is `Employee.baseSalaryToman` (P3). Append-only:
 `eventKind` and `deliveryMessageId` (OutboundMessage linkage for email/sms channels);
 `OutboundMessage` gained scheduled/priority/template/provider columns. Old indexes kept;
 new `(status, scheduledFor)` and `eventKind` indexes.
+
+## Stage 7 data-model changes (hardening + integrity)
+
+| Change | Detail |
+|---|---|
+| `PaymentTransaction` | + `@@index([status, expiresAt])` — expiry sweep now index-backed on the hottest public poll path |
+| `CalendarAttendee` | + `@@index([userId])` — "my events" attendee filter |
+| `EmpowermentProgram` | + `collectedAmountToman Int @default(0)` — Σ program-targeted allocations, recomputed by `recomputeProgramCollected` (kept consistent like the case mirror) |
+| `DonationAllocation.program` | FK relation to `EmpowermentProgram` now enforced at DB level (+ `@@index([programId])`) — program-targeted allocations are no longer service-rejected placeholders |
+| `Donation.programId` | office-recorded `type:"program"` gifts persist it; verification auto-allocates the full eligible amount to the program |
+| Transactionality | settlement chains now atomic: donation verify + receipt + auto-allocation in ONE interactive transaction (audit rows ride the same connection via the `audit()` client param); case/beneficiary status transition + history atomically; producer entitlement + append-only ledger row + event atomically (S7-I1) |
+| Audit | `audit(input, client?)` accepts a transaction client — audits inside settlement transactions no longer block on the SQLite write lock |

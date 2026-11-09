@@ -24,6 +24,18 @@ export async function verifyPassword(hashValue: string, plain: string): Promise<
   }
 }
 
+/**
+ * True when a stored hash was produced with different Argon2 parameters
+ * (e.g. older OWASP settings). Successful logins transparently re-hash —
+ * the promised "upgrade on drift" behaviour (S7 hardening).
+ */
+export function needsRehash(hashValue: string): boolean {
+  const match = /m=(\d+),t=(\d+),p=(\d+)/.exec(hashValue);
+  if (!match) return true; // unknown format — force upgrade
+  const [m, t, p] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  return m !== ARGON_OPTS.memoryCost || t !== ARGON_OPTS.timeCost || p !== ARGON_OPTS.parallelism;
+}
+
 /** Password policy: length >= 10, must contain letters and digits (no composition theater). */
 export function passwordPolicyError(plain: string): string | null {
   if (plain.length < config.password.minLength) {

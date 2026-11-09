@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { publicContentList, publicMenu } from "@/modules/cms/public-cms.service";
 
+// S7-C1: CMS-managed content must appear immediately after publish — render
+// dynamically instead of caching a build-time snapshot (mirrors /donate, /shop).
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = { title: "مقالات و اخبار | نور احسان فاطمی" };
 
 /** Public articles/news/success-stories index — PUBLISHED only (STAGE 6 §5). */

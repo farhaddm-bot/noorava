@@ -21,13 +21,19 @@ import { errors } from "@/lib/errors";
 import { audit } from "@/modules/identity/audit.service";
 import { dispatchNotification } from "@/modules/donations/notify.service";
 import type { RequestMeta } from "@/modules/identity/auth.service";
+import type { Prisma } from "@prisma/client";
+
+/** Optional transaction-scoped client (Stage 7 integrity hardening): callers
+ *  that need atomic donation settlement thread their `tx` through here; the
+ *  notification/milestone side effects are then deferred to post-commit. */
+export type DbClient = Prisma.TransactionClient | typeof db;
 
 export const ALLOCATION_TARGET_TYPES = ["case", "campaign", "program", "general_pool"] as const;
 export type AllocationTargetType = (typeof ALLOCATION_TARGET_TYPES)[number];
 
 /** Signed balance of a donation: Σ all rows (allocations minus reversals). */
-export async function allocatedBalance(donationId: string): Promise<number> {
-  const agg = await db.donationAllocation.aggregate({
+export async function allocatedBalance(donationId: string, client: DbClient = db): Promise<number> {
+  const agg = await client.donationAllocation.aggregate({
     where: { donationId },
     _sum: { amountToman: true },
   });
@@ -54,35 +60,54 @@ async function setting<T>(key: string, fallback: T): Promise<T> {
 // ---------------------------------------------------------------------------
 // Recompute + milestone hooks
 // ---------------------------------------------------------------------------
-export async function recomputeCaseCollected(caseId: string): Promise<number> {
-  const agg = await db.donationAllocation.aggregate({
+export async function recomputeCaseCollected(caseId: string, client: DbClient = db): Promise<number> {
+  const agg = await client.donationAllocation.aggregate({
     where: { targetType: "case", caseId },
     _sum: { amountToman: true },
   });
   const collected = Math.max(0, agg._sum.amountToman ?? 0);
-  const prev = await db.supportCase.findUnique({ where: { id: caseId }, select: { collectedAmountToman: true, approvedAmountToman: true, estimatedCostToman: true, title: true, caseNo: true } });
+  const prev = await client.supportCase.findUnique({ where: { id: caseId }, select: { collectedAmountToman: true, approvedAmountToman: true, estimatedCostToman: true, title: true, caseNo: true } });
   if (!prev) return 0;
   if (prev.collectedAmountToman !== collected) {
-    await db.supportCase.update({ where: { id: caseId }, data: { collectedAmountToman: collected } });
+    await client.supportCase.update({ where: { id: caseId }, data: { collectedAmountToman: collected } });
   }
   // Funding milestone: crossing the approved (or estimated) target upward.
-  const target = prev.approvedAmountToman ?? prev.estimatedCostToman ?? 0;
-  if (target > 0 && prev.collectedAmountToman < target && collected >= target) {
-    const assignments = await db.caseAssignment.findMany({
-      where: { caseId, unassignedAt: null },
-      select: { socialWorkerId: true },
-    });
-    for (const a of assignments) {
-      await dispatchNotification({
-        kind: "case_funding_milestone",
-        userId: a.socialWorkerId,
-        titleFa: "تأمین مالی پرونده کامل شد",
-        bodyFa: `پرونده «${prev.title}» (${prev.caseNo}) به هدف مالی خود رسید.`,
-        link: `/office/cases/${caseId}`,
-        relatedType: "SupportCase",
-        relatedId: caseId,
+  // Notification fan-out stays on the global client — inside a transaction it
+  // would run after commit via the caller (SQLite single-writer discipline).
+  if (client === db) {
+    const target = prev.approvedAmountToman ?? prev.estimatedCostToman ?? 0;
+    if (target > 0 && prev.collectedAmountToman < target && collected >= target) {
+      const assignments = await db.caseAssignment.findMany({
+        where: { caseId, unassignedAt: null },
+        select: { socialWorkerId: true },
       });
+      for (const a of assignments) {
+        await dispatchNotification({
+          kind: "case_funding_milestone",
+          userId: a.socialWorkerId,
+          titleFa: "تأمین مالی پرونده کامل شد",
+          bodyFa: `پرونده «${prev.title}» (${prev.caseNo}) به هدف مالی خود رسید.`,
+          link: `/office/cases/${caseId}`,
+          relatedType: "SupportCase",
+          relatedId: caseId,
+        });
+      }
     }
+  }
+  return collected;
+}
+
+/** Program funding mirror of recomputeCaseCollected (Stage 7 — program
+ *  allocations activated; Stage 3's "arrive with Stage 5" placeholder gone). */
+export async function recomputeProgramCollected(programId: string, client: DbClient = db): Promise<number> {
+  const agg = await client.donationAllocation.aggregate({
+    where: { targetType: "program", programId },
+    _sum: { amountToman: true },
+  });
+  const collected = Math.max(0, agg._sum.amountToman ?? 0);
+  const prog = await client.empowermentProgram.findUnique({ where: { id: programId }, select: { collectedAmountToman: true } });
+  if (prog && prog.collectedAmountToman !== collected) {
+    await client.empowermentProgram.update({ where: { id: programId }, data: { collectedAmountToman: collected } });
   }
   return collected;
 }
@@ -128,27 +153,48 @@ export async function checkCampaignMilestones(campaignId: string): Promise<void>
 
 // ---------------------------------------------------------------------------
 // Auto-allocation of restricted gifts (called by payment verification)
+// Returns the affected target so transactional callers can run the post-commit
+// side effects (milestones) after the settlement transaction commits.
 // ---------------------------------------------------------------------------
-export async function autoAllocateRestricted(donationId: string, meta: RequestMeta): Promise<void> {
-  const d = await db.donation.findUnique({ where: { id: donationId } });
-  if (!d || !d.isMonetary || d.status !== "verified") return;
-  const balance = await allocatedBalance(donationId);
+export interface AutoAllocationResult {
+  targetType: "case" | "campaign" | "program";
+  caseId?: string;
+  campaignId?: string;
+  programId?: string;
+  amountToman: number;
+}
+
+export async function autoAllocateRestricted(donationId: string, meta: RequestMeta, client?: DbClient): Promise<AutoAllocationResult | null> {
+  const dbc = client ?? db;
+  const d = await dbc.donation.findUnique({ where: { id: donationId } });
+  if (!d || !d.isMonetary || d.status !== "verified") return null;
+  const balance = await allocatedBalance(donationId, dbc);
   const allocatable = d.amountToman - d.refundedToman - balance;
-  if (allocatable <= 0) return;
+  if (allocatable <= 0) return null;
   if (d.restriction === "case" && d.caseId) {
-    await db.donationAllocation.create({
+    await dbc.donationAllocation.create({
       data: { donationId, kind: "allocation", targetType: "case", caseId: d.caseId, amountToman: allocatable, note: "تخصیص خودکار کمکِ مقیدشده به پرونده" },
     });
-    await audit({ action: "allocation.created", entityType: "DonationAllocation", entityId: donationId, after: { targetType: "case", caseId: d.caseId, amountToman: allocatable, auto: true }, requestId: meta.requestId, ip: meta.ip });
-    await recomputeCaseCollected(d.caseId);
+    await audit({ action: "allocation.created", entityType: "DonationAllocation", entityId: donationId, after: { targetType: "case", caseId: d.caseId, amountToman: allocatable, auto: true }, requestId: meta.requestId, ip: meta.ip }, dbc);
+    await recomputeCaseCollected(d.caseId, dbc);
+    return { targetType: "case", caseId: d.caseId, amountToman: allocatable };
   } else if (d.restriction === "campaign" && d.campaignId) {
-    await db.donationAllocation.create({
+    await dbc.donationAllocation.create({
       data: { donationId, kind: "allocation", targetType: "campaign", campaignId: d.campaignId, amountToman: allocatable, note: "تخصیص خودکار کمکِ مقیدشده به کمپین" },
     });
-    await audit({ action: "allocation.created", entityType: "DonationAllocation", entityId: donationId, after: { targetType: "campaign", campaignId: d.campaignId, amountToman: allocatable, auto: true }, requestId: meta.requestId, ip: meta.ip });
-    await checkCampaignMilestones(d.campaignId);
+    await audit({ action: "allocation.created", entityType: "DonationAllocation", entityId: donationId, after: { targetType: "campaign", campaignId: d.campaignId, amountToman: allocatable, auto: true }, requestId: meta.requestId, ip: meta.ip }, dbc);
+    if (!client) await checkCampaignMilestones(d.campaignId); // post-commit when transactional
+    return { targetType: "campaign", campaignId: d.campaignId, amountToman: allocatable };
+  } else if (d.restriction === "program" && d.programId) {
+    await dbc.donationAllocation.create({
+      data: { donationId, kind: "allocation", targetType: "program", programId: d.programId, amountToman: allocatable, note: "تخصیص خودکار کمکِ مقیدشده به برنامه" },
+    });
+    await audit({ action: "allocation.created", entityType: "DonationAllocation", entityId: donationId, after: { targetType: "program", programId: d.programId, amountToman: allocatable, auto: true }, requestId: meta.requestId, ip: meta.ip }, dbc);
+    await recomputeProgramCollected(d.programId, dbc);
+    return { targetType: "program", programId: d.programId, amountToman: allocatable };
   }
-  // unrestricted / program: no automatic row — office allocates deliberately.
+  // unrestricted: no automatic row — office allocates deliberately.
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -160,6 +206,7 @@ export interface AllocateInput {
   amountToman: number;
   caseId?: string;
   campaignId?: string;
+  programId?: string;
   note?: string;
 }
 
@@ -193,7 +240,9 @@ export async function allocateDonation(input: AllocateInput, actor: { userId: st
       throw errors.business("This donation is restricted to its own campaign", "این کمک به کمپینِ مشخصی مقیدشده است و فقط به همان کمپین تخصیص می‌یابد.");
     }
   } else if (d.restriction === "program") {
-    throw errors.business("Program allocations arrive with Stage 5", "تخصیص به برنامه‌ها با ماژول توانمندسازی (مرحله ۵) فعال می‌شود.");
+    if (input.targetType !== "program" || input.programId !== d.programId) {
+      throw errors.business("This donation is restricted to its own program", "این کمک به برنامهٔ مشخصی مقیدشده است و فقط به همان برنامه تخصیص می‌یابد.");
+    }
   }
 
   if (input.targetType === "case") {
@@ -211,7 +260,12 @@ export async function allocateDonation(input: AllocateInput, actor: { userId: st
       throw errors.business("Campaign is not accepting allocations", "کمپین فعال برای تخصیص نیست.");
     }
   } else if (input.targetType === "program") {
-    throw errors.business("Program allocations arrive with Stage 5", "تخصیص به برنامه‌ها با ماژول توانمندسازی فعال می‌شود.");
+    if (!input.programId) throw errors.validation("programId required for program allocations");
+    const p = await db.empowermentProgram.findUnique({ where: { id: input.programId }, select: { id: true, status: true, titleFa: true } });
+    if (!p || p.status === "archived") throw errors.notFound("Program not found");
+    if (!["active", "paused", "completed"].includes(p.status)) {
+      throw errors.business("Program is not accepting allocations", "برنامه فعال برای تخصیص نیست.");
+    }
   }
 
   const row = await db.donationAllocation.create({
@@ -221,6 +275,7 @@ export async function allocateDonation(input: AllocateInput, actor: { userId: st
       targetType: input.targetType,
       caseId: input.targetType === "case" ? input.caseId : null,
       campaignId: input.targetType === "campaign" ? input.campaignId : null,
+      programId: input.targetType === "program" ? input.programId : null,
       amountToman: input.amountToman,
       note: input.note,
       createdById: actor.userId,
@@ -231,12 +286,13 @@ export async function allocateDonation(input: AllocateInput, actor: { userId: st
     action: "allocation.created",
     entityType: "DonationAllocation",
     entityId: row.id,
-    after: { donationId: input.donationId, targetType: input.targetType, amountToman: input.amountToman, caseId: input.caseId, campaignId: input.campaignId },
+    after: { donationId: input.donationId, targetType: input.targetType, amountToman: input.amountToman, caseId: input.caseId, campaignId: input.campaignId, programId: input.programId },
     requestId: meta.requestId,
     ip: meta.ip,
   });
   if (input.targetType === "case" && input.caseId) await recomputeCaseCollected(input.caseId);
   if (input.targetType === "campaign" && input.campaignId) await checkCampaignMilestones(input.campaignId);
+  if (input.targetType === "program" && input.programId) await recomputeProgramCollected(input.programId);
   return row;
 }
 

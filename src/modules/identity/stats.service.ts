@@ -49,12 +49,14 @@ async function auditSignals() {
 async function donationSignals() {
   const yearStart = new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
   const since30 = new Date(Date.now() - 30 * 86_400_000);
-  const [verified, month30, pendingRefunds, activePlans, activeCampaigns] = await Promise.all([
+  const [verified, month30, pendingRefunds, activePlans, activeCampaigns, postedTx, unmatchedLines] = await Promise.all([
     db.donation.aggregate({ where: { status: "verified", isMonetary: true }, _sum: { amountToman: true }, _count: true }),
     db.donation.aggregate({ where: { status: "verified", isMonetary: true, donatedAt: { gte: since30 } }, _sum: { amountToman: true } }),
     db.refund.count({ where: { status: { in: ["proposed", "approved"] } } }),
     db.recurringDonationPlan.count({ where: { status: "active" } }),
     db.campaign.count({ where: { deletedAt: null, status: "active" } }),
+    db.financialTransaction.count({ where: { status: { in: ["posted", "reversed"] } } }),
+    db.bankStatementLine.count({ where: { status: "unmatched" } }),
   ]);
   return {
     verifiedTotalToman: verified._sum.amountToman ?? 0,
@@ -65,11 +67,9 @@ async function donationSignals() {
     activePlans,
     activeCampaigns,
     yearStart,
+    postedTx,
+    unmatchedLines,
   };
-}
-
-function pending(key: string, labelFa: string, stageFa: string): StatCard {
-  return { key, labelFa, value: 0, status: "pending", hintFa: `ماژول در ${stageFa} فعال می‌شود` };
 }
 
 /** Role-aware dashboard payload. Caller must hold an office session. */
@@ -122,7 +122,7 @@ export async function getDashboardStats(actor: Actor) {
       { key: "donations_30d", labelFa: "کمک‌های ۳۰ روز اخیر", value: donationAgg.last30Toman, hintFa: "تومان", status: "live", link: "/office/donations" },
       { key: "pending_refunds", labelFa: "بازگشت‌های در جریان", value: donationAgg.pendingRefunds, status: "live", link: "/office/donations" },
       { key: "recurring_active", labelFa: "طرح‌های مستمر فعال", value: donationAgg.activePlans, status: "live", link: "/office/recurring" },
-      pending("ledger", "گردش‌های دفتر مالی", "مرحله ۴"),
+      { key: "ledger", labelFa: "تراکنش‌های ثبت‌شده در دفتر دوبل", value: donationAgg.postedTx, status: "live", link: "/office/finance" },
     );
   }
   if (isCeo || isAuditor) {
@@ -163,7 +163,7 @@ export async function getDashboardStats(actor: Actor) {
       { key: "audit_events", labelFa: "رویدادهای حسابرسی ۷ روز", value: auditS.events7d, status: "live", link: "/office/audit" },
       { key: "audit_denied", labelFa: "دسترسی‌های ردشده ۷ روز", value: auditS.denied7d, status: "live", link: "/office/audit" },
       { key: "financial_records", labelFa: "کمک‌های تأییدشده قابل بازرسی", value: donationAgg.verifiedCount, status: "live", link: "/office/donations" },
-      pending("reconciliation", "وضعیت مغایرت‌گیری", "مرحله ۴"),
+      { key: "reconciliation", labelFa: "خطوط مغایرت‌گیری‌نشده", value: donationAgg.unmatchedLines, status: "live", link: "/office/finance/banks" },
     );
   }
   if (cards.length === 0) {
@@ -178,6 +178,7 @@ export async function getDashboardStats(actor: Actor) {
     securityAlerts: {
       failedLogins24h: security.failedLogins24h,
       lockouts24h: security.lockouts24h,
+      activeSessions: security.activeSessions, // S7-UX: page renders this — was `undefined`
       threshold: 10,
       severity: security.failedLogins24h >= 10 ? "high" : security.failedLogins24h >= 3 ? "medium" : "low",
     },
@@ -196,7 +197,8 @@ export async function getDashboardStats(actor: Actor) {
       { key: "beneficiaries", labelFa: "همراهان نور و پرونده‌های حمایتی", status: "live" as const, stage: "۲" },
       { key: "donations", labelFa: "خیرین، کمک‌های مالی و کمپین‌ها", status: "live" as const, stage: "۳" },
       { key: "empowerment", labelFa: "توانمندسازی، تولید و فروشگاه", status: "live" as const, stage: "۴" },
-      { key: "ledger", labelFa: "دفتر مالی دوبل (مالی عمومی)", status: "pending" as const, stage: "۵+" },
+      { key: "ledger", labelFa: "دفتر مالی دوبل (مالی عمومی)", status: "live" as const, stage: "۵" },
+      { key: "org", labelFa: "سازمان، منابع انسانی و CMS", status: "live" as const, stage: "۶" },
       { key: "reports", labelFa: "گزارش‌های جامع", status: "pending" as const, stage: "۱۰" },
     ],
   };

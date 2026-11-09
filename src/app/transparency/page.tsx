@@ -15,7 +15,7 @@ export default function TransparencyPage() {
     <main className="mx-auto min-h-screen max-w-4xl px-4 py-10" dir="rtl">
       <header className="mb-8 flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-          ← بازگشت به سایت
+          بازگشت به سایت ←
         </Link>
         <Link href="/donate" className="text-sm text-primary hover:underline">کمک مالی</Link>
       </header>

@@ -6,6 +6,7 @@
  */
 import { db } from "@/lib/db";
 import { scrub } from "@/lib/log";
+import type { Prisma } from "@prisma/client";
 
 const REDACTED = "[redacted]";
 const REDACT_KEYS = /^(password|passwordhash|newpassword|oldpassword|token|secret|mfasecret|otp|code)$/i;
@@ -34,10 +35,13 @@ export interface AuditInput {
   userAgent?: string | null;
 }
 
-/** Best-effort append: audit failures are logged but never break business flows. */
-export async function audit(input: AuditInput): Promise<void> {
+/** Best-effort append: audit failures are logged but never break business flows.
+ *  `client` lets transactional callers append through the SAME transaction
+ *  connection (a global-db write inside an open SQLite transaction would block
+ *  on the write lock and expire the interactive transaction — S7 fix). */
+export async function audit(input: AuditInput, client?: Prisma.TransactionClient | typeof db): Promise<void> {
   try {
-    await db.auditLog.create({
+    await (client ?? db).auditLog.create({
       data: {
         actorUserId: input.actorUserId ?? null,
         roleSnapshot: input.roleSnapshot ?? null,

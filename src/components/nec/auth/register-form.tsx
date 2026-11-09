@@ -61,7 +61,7 @@ export function RegisterForm() {
     return (
       <Alert className="border-state-success/40 bg-state-success/5">
         <AlertDescription className="text-center">
-          حساب شما ساخته شد ✅ حالا می‌توانید وارد شوید. (پیوند تأیید ایمیل در حالت فعلی کنسولی است.)
+          حساب شما ساخته شد ✅ حالا می‌توانید وارد شوید.
         </AlertDescription>
       </Alert>
     );

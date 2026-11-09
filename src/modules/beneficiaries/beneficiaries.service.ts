@@ -380,12 +380,15 @@ export async function transitionBeneficiary(
     });
     throw errors.permission(`Missing permission ${requiredPermission}`);
   }
-  await db.beneficiaryStatusHistory.create({
-    data: { beneficiaryId, fromStatus: b.status, toStatus, reason, actorId: actor.userId },
-  });
-  await db.beneficiary.update({
-    where: { id: beneficiaryId },
-    data: { status: toStatus, ...(toStatus === "closed" || toStatus === "rejected" ? {} : {}) },
+  // S7-I2: history + status update commit atomically (no torn transitions).
+  await db.$transaction(async (tx) => {
+    await tx.beneficiaryStatusHistory.create({
+      data: { beneficiaryId, fromStatus: b.status, toStatus, reason, actorId: actor.userId },
+    });
+    await tx.beneficiary.update({
+      where: { id: beneficiaryId },
+      data: { status: toStatus, ...(toStatus === "closed" || toStatus === "rejected" ? {} : {}) },
+    });
   });
   await audit({
     actorUserId: actor.userId,

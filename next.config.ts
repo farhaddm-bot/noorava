@@ -31,6 +31,8 @@ const FROZEN_MIRROR_ASSETS: string[] = [
   "/_next/static/media/Vazirmatn_ExtraBold-s.p.5beed80d.woff2",
 ];
 
+const isDev = process.env.NODE_ENV !== "production";
+
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -39,12 +41,19 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
   },
+  // HSTS: enforced when TLS terminates at the edge (Caddy); ignored over plain
+  // HTTP in the sandbox preview. Two-year max-age with subdomains.
+  {
+    key: "Strict-Transport-Security",
+    value: "max-age=63072000; includeSubDomains",
+  },
   // No third-party origins (Iran-accessibility invariant, D-006).
+  // S7-04: 'unsafe-eval' only in development (React refresh); production never evals.
   {
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self' data:",

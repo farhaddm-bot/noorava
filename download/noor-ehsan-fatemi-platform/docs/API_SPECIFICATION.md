@@ -600,3 +600,18 @@ CSRF on mutations, standard envelopes/pagination. Public endpoints unauthenticat
 |---|---|---|
 | GET | `/api/v1/public/content` | published articles/news/stories + active faqs/banners/menu/testimonials |
 | GET | `/api/v1/public/content/{slug}` | published detail; drafts/archived → 404 |
+
+## Stage 7 API changes
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/api/health` | public (probe) | ops health: `{status:"ok"\|"degraded", database, latencyMs}`; `?deep=1` pings SQLite (503 on failure); `no-store`; returns no internals |
+| POST | `/api/v1/office/donations` | office | `type` now accepts `"program"` (+ required `programId`); restriction becomes `program`; verification auto-allocates to the program |
+| POST | `/api/v1/office/finance/disbursements` | finance | create response gains `allocationCoverage: { collectedToman, committedAfterToman, covered }` (non-blocking warning; shortfalls audited as `finance.disbursement.allocation_shortfall`) |
+| POST | `/api/v1/shop/checkout` | public | now ENFORCES CSRF (`X-CSRF-Token` + cookie) like every mutating route — clients must bootstrap the token first (all app clients already do via `apiFetch`) |
+| GET | `/api/v1/office/tasks/{taskId}/attachments/{attachmentId}` | office | `{taskId}` is now validated against the attachment — mismatched ids → 404 (was ignored) |
+| GET | `/articles`, `/articles/{slug}`, `/p/{slug}`, `/faq` | public pages | `force-dynamic` — published CMS content appears immediately (no build-cache staleness) |
+
+Security-response change (breaking for dev tooling only): `/api/v1/auth/password/reset-request`
+and `/api/v1/auth/register` return tokens **only outside production**; in production the token
+is delivered through the communication center (D-033 seam) and the response field is `undefined`.

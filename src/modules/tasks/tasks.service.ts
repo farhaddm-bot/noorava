@@ -370,9 +370,14 @@ export async function addTaskAttachment(
   return row;
 }
 
-export async function readTaskAttachment(docId: string) {
+/**
+ * Stream one task attachment. `taskId` is REQUIRED and must match the
+ * attachment's parent task (S7-05: prevents an attachment-id enumeration
+ * across tasks by a `task.view` holder who is not on this task).
+ */
+export async function readTaskAttachment(taskId: string, docId: string) {
   const doc = await db.taskAttachment.findUnique({ where: { id: docId }, include: { task: true } });
-  if (!doc) throw errors.notFound("Attachment not found");
+  if (!doc || doc.taskId !== taskId) throw errors.notFound("Attachment not found");
   const { readPrivateDocument } = await import("@/modules/documents/storage");
   return { doc, buffer: await readPrivateDocument(doc.storagePath) };
 }

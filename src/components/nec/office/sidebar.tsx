@@ -83,7 +83,7 @@ function SidebarBody({ actor, onNavigate }: { actor: SidebarActor; onNavigate?: 
       <div className="border-t px-4 py-3 text-[11px] leading-relaxed text-muted-foreground">
         پنل سازمانی موسسه خیریه نور احسان فاطمی
         <br />
-        <span className="ltr-iso">Stage 1 — Identity · RBAC · Admin Shell</span>
+        <span className="ltr-iso">Noor Ehsan Fatemi CMS · v1.0</span>
       </div>
     </div>
   );

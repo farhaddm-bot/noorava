@@ -21,13 +21,21 @@ interface Setting {
 interface Group { key: string; labelFa: string; settings: Setting[] }
 
 export function SettingsConsole() {
-  const [groups, setGroups] = useState<Group[]>([]);
+  const [groups, setGroups] = useState<Group[] | null>(null); // null = loading
+  const [loadError, setLoadError] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
   const load = useCallback(() => {
-    apiFetch<Group[]>("/api/v1/office/settings").then((d) => setGroups(d ?? [])).catch(() => setGroups([]));
+    setLoadError(false);
+    apiFetch<Group[]>("/api/v1/office/settings")
+      .then((d) => setGroups(d ?? []))
+      .catch(() => {
+        // S7-UX 3.2: a failed load used to render an infinite spinner.
+        setLoadError(true);
+        setGroups([]);
+      });
   }, []);
   useEffect(load, [load]);
 
@@ -50,7 +58,18 @@ export function SettingsConsole() {
     } finally { setBusy(false); }
   };
 
-  if (groups.length === 0) return <Loader2 className="h-5 w-5 animate-spin" />;
+  if (groups === null) return <Loader2 className="h-5 w-5 animate-spin" />;
+  if (loadError) {
+    return (
+      <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+        خطا در بارگذاری تنظیمات.
+        <button onClick={load} className="ms-3 rounded-lg border px-3 py-1 text-xs font-bold hover:bg-muted">تلاش دوباره</button>
+      </div>
+    );
+  }
+  if (groups.length === 0) {
+    return <p className="rounded-xl border p-4 text-sm text-muted-foreground">تنظیماتی برای نمایش وجود ندارد.</p>;
+  }
 
   return (
     <div className="space-y-4">
