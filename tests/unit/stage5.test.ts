@@ -211,6 +211,33 @@ describe("transparency privacy scanner", () => {
     expect(scan.ok).toBe(false);
   });
 
+  test("mobile with separator fails", () => {
+    const scan = scanPrivacy({ donations: { note: "تماس 0912 1234567" } });
+    expect(scan.ok).toBe(false);
+  });
+
+  test("international +98 form fails", () => {
+    const scan = scanPrivacy({ donations: { note: "call +989121234567" } });
+    expect(scan.ok).toBe(false);
+  });
+
+  test("public campaign title with numeric artifact passes (no false positive)", () => {
+    // Campaign titles are public by design; epoch-style numeric slugs from test
+    // fixtures or year numbers («۱۴۰۵») are NOT phone numbers.
+    const scan = scanPrivacy({
+      campaigns: { topCampaigns: [{ titleFa: "کمپین آزمون 1794176204670", goalToman: 50_000_000 }] },
+    });
+    expect(scan.ok).toBe(true);
+  });
+
+  test("statements and auditReports sections pass the whitelist (STAGE 5 §8)", () => {
+    const scan = scanPrivacy({
+      statements: { totalIncomeToman: 1, totalExpenseToman: 2, totalAssetsToman: 3, totalLiabilitiesToman: 4, netAssetsToman: 5 },
+      auditReports: { count: 1, reports: [{ titleFa: "گزارش حسابرسی سالانه", periodFa: "سال مالی ۱۴۰۴", url: "https://example.org/audit.pdf" }] },
+    });
+    expect(scan.ok).toBe(true);
+  });
+
   test("bank-number/IBAN shape fails", () => {
     const scan = scanPrivacy({ expenses: { ref: "IR1201200000000011117714" } });
     expect(scan.ok).toBe(false);

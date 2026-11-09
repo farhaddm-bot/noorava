@@ -27,6 +27,8 @@ interface PublicData {
     incomeExpense?: { totalIncomeToman: number; totalExpenseToman: number; netToman: number; restrictedFundsToman: number };
     store?: { revenueToman: number; paidOrders: number };
     transactions?: { donations: number; orders: number; disbursements: number };
+    statements?: { totalIncomeToman: number; totalExpenseToman: number; totalAssetsToman: number; totalLiabilitiesToman: number; netAssetsToman: number };
+    auditReports?: { count: number; reports: Array<{ titleFa: string; periodFa: string; url?: string }> };
   };
 }
 
@@ -130,6 +132,39 @@ export function TransparencyPublicView() {
             <Stat label="درآمد فروش" value={formatMoney(d.store.revenueToman)} />
             <Stat label="سفارش‌های پرداخت‌شده" value={toFaDigits(d.store.paidOrders)} />
           </div>
+        </section>
+      )}
+
+      {d.statements && (
+        <section>
+          <h2 className="mb-3 text-lg font-extrabold">صورتهای مالی خلاصه</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Stat label="جمع دارایی‌ها" value={formatMoney(d.statements.totalAssetsToman)} />
+            <Stat label="جمع بدهی‌ها" value={formatMoney(d.statements.totalLiabilitiesToman)} />
+            <Stat label="دارایی‌های خالص" value={formatMoney(d.statements.netAssetsToman)} />
+            <Stat label="درآمد دوره" value={formatMoney(d.statements.totalIncomeToman)} />
+            <Stat label="هزینهٔ دوره" value={formatMoney(d.statements.totalExpenseToman)} />
+          </div>
+        </section>
+      )}
+
+      {d.auditReports && d.auditReports.count > 0 && (
+        <section>
+          <h2 className="mb-3 text-lg font-extrabold">گزارش‌های حسابرسی منتشرشده</h2>
+          <ul className="space-y-1 text-xs text-muted-foreground">
+            {d.auditReports.reports.map((r, i) => (
+              <li key={i} className="flex items-center justify-between rounded-lg border px-3 py-2">
+                <span>
+                  {r.titleFa} — {r.periodFa}
+                </span>
+                {r.url && (
+                  <a href={r.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                    مشاهده
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

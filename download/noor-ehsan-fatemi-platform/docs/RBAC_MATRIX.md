@@ -381,3 +381,46 @@ can never satisfy an office permission code, and vice versa (portal-scoped token
 `producer` scope ids; foreign tasks/earnings/products are unreachable (verified in
 `stage4_verify.mjs` §9). Revoking the scoped `UserRole` (or the global
 `producers.portal_enabled` switch) kills portal access immediately.
+
+## 9. Stage 5 additions (implemented)
+
+**New permissions (13):** `finance.account.manage`, `finance.period.manage`,
+`finance.bank.manage`, `finance.bank.reconcile`, `finance.disbursement.create`,
+`finance.disbursement.approve`, `finance.disbursement.pay`,
+`finance.transaction.reverse`, `finance.sync.run`, `transparency.manage`,
+`transparency.publish`, `audit.finding.manage`, `finance.audit.view` — 13 new rows (
+`finance.transaction.approve`/`create`, `ledger.view`, `finance.report.view/export`
+already existed from Stage 1–3).
+
+**Role set changes:**
+
+| Role | Stage 5 additions |
+|---|---|
+| `SUPER_ADMIN` | `transparency.publish`, `finance.audit.view` (owner publication authority) |
+| `CEO` | `finance.period.manage`, `finance.transaction.reverse`, `finance.disbursement.approve`, `transparency.manage`, `finance.audit.view` (+ existing `finance.transaction.approve`, `transparency.publish`) — CEO gates: L2 sign-off, period closing, snapshot approval |
+| `FINANCE_MANAGER` | full finance console: `finance.account.manage`, `finance.period.manage`, `finance.bank.manage`, `finance.bank.reconcile`, `finance.disbursement.create/approve/pay`, `finance.transaction.reverse`, `finance.sync.run`, `transparency.manage`, `finance.audit.view`, `finance.transaction.approve` |
+| `FINANCE_OFFICER` | `finance.bank.manage`, `finance.bank.reconcile`, `finance.disbursement.create/pay`, `finance.sync.run`, `finance.transaction.approve`, `finance.transaction.reverse`, `finance.audit.view` (no account/period management, no transparency manage, **no** `transparency.publish`) |
+| `AUDITOR` | `finance.audit.view` (read-only portal), `audit.finding.manage` (findings are the only writable artifact), `finance.report.export` — still holds **zero** mutating finance permissions |
+
+**Deliberate denials (deny-by-default, verified):** auditors cannot create/reverse
+transactions or manage accounts/periods; finance roles cannot `transparency.publish`
+(publish is owner/CEO authority only); a social worker gets 307-redirected from
+`/office/finance` and `/office/audit-fin`; CEO cannot run the posting sync
+(`finance.sync.run` is finance-console only).
+
+**SoD pairs added (§6):**
+
+| Action | May do | Must NOT also do |
+|---|---|---|
+| Financial transaction approval | holders of `finance.transaction.approve` | be the transaction's creator; sign the same transaction twice |
+| Transaction reversal | `finance.transaction.reverse` (finance/CEO) | be an auditor (no mutation at all) |
+| Disbursement approve | `finance.disbursement.approve` | have created the disbursement |
+| Disbursement pay | `finance.disbursement.pay` | have created/approved the same disbursement |
+| Transparency validate | `transparency.manage` | — (mechanical gate: creator may validate) |
+| Transparency review/approve | CEO | be the snapshot creator |
+| Transparency publish | `transparency.publish` (owner/CEO) | be the snapshot creator **or** its approver |
+| Audit finding respond/resolve | finance roles | be recorded by an auditor as a mutation (audit findings are auditor-authored) |
+
+**Public surface:** `GET /api/v1/public/transparency` is unauthenticated and serves only
+the published snapshot payload after a per-read privacy re-scan (D-029) — no session, no
+permission, no internal table access.

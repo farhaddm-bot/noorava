@@ -908,3 +908,38 @@ idempotency keys are namespaced by subject.
 balances are never overwritten (D-022); negative stock impossible unless
 `inventory.allow_negative_stock=true` (D-023); an order becomes `paid` only through the
 verified gateway callback (D-018/D-020).
+
+## 13. Physical Schema — M006 (Stage 5, implemented)
+
+> Migration set `m006_finance`. STAGE 5 scope: double-entry accounting core, chart of
+> accounts, accounting periods, financial transactions with approval workflow, support
+> disbursements, bank reconciliation, transparency publication pipeline, audit findings.
+> Rules per D-025…D-029. All monetary columns are **integer Toman minor units** — no
+> floats anywhere in the financial domain.
+
+**New models (13):**
+
+| Model | Notes |
+|---|---|
+| `FinanceAccount` | chart-of-accounts node; code UQ ("1000", "2101"… hierarchical prefixes), nameFa, classification `asset\|liability\|equity\|income\|expense`, normalSide debit/credit, kind (bank/cash/gateway_clearing/restricted_fund/unrestricted_net_asset/donation_income/sales_revenue/expense_program/expense_admin/producer_payable/cost_of_goods), parentAccountId (self-relation tree), `isPostable` leaves only, optional bankAccountId link, soft delete |
+| `AccountingPeriod` | nameFa UQ («سال مالی ۱۴۰۵»), startDate/endDate, status open/closing/closed, closedBy/At; **overlap rejected (409)**; posting into a closed period refused |
+| `FinancialTransaction` | txnNo `FTX-1405-#####` UQ; kind income/expense/transfer/refund/adjustment/payment/disbursement; `postingKind` for bridge postings (donation_income/order_revenue/donation_refund/producer_accrual/producer_payout/disbursement/manual) with **UQ(refType, refId, postingKind) idempotency**; refType/refId/refNo traceability snapshot; amountToman Int; currency IRT; source/destination labels; category; status `draft → pending_approval → approved\|rejected → posted → reversed`; approvedBy/postedBy/rejectedReason; `reversedByTxnId` UQ (mirror-reversal link — originals immutable, D-025); bankStatementLineId; periodId |
+| `LedgerEntry` | append-only double-entry line; UQ-free; debitToman XOR creditToman > 0; Σdebit = Σcredit enforced per transaction in `postOnce`; memo; (accountId, createdAt) index for statement queries |
+| `TransactionApproval` | per approval level: level, decision approved/rejected, approverUserId, note — append-only sign history (SoD guards in service: creator ≠ approver, no double-signing) |
+| `TransactionEvent` | append-only status history fromStatus → toStatus with actor + note (full audit trail of a transaction) |
+| `FinanceDocument` | supporting documents per transaction; private storagePath (never public URL), sniffed mimeType, sizeBytes, sha256 checksum |
+| `BankAccount` | labelFa, bankName, `accountNumberMasked` («***4321» — full number never stored), masked sheba, branchName, openingBalanceToman, status; accountId UQ → linked bank/cash `FinanceAccount` |
+| `BankStatementImport` | importNo `BSI-1405-####` UQ; period range, fileName + sha256 checksum (dedupe per account), rowCount/matchedCount/ignoredCount, format csv/ofx/xlsx (csv implemented) |
+| `BankStatementLine` | one imported bank transaction; UQ(bankAccountId, lineNo, importId); direction in/out with positive amountToman; referenceNo, externalId (bank identifier); status unmatched/matched/ignored — **unmatched is a working state, never auto-invalid**; matchRule manual/amount_date/reference/bank_id; matchedTxnId → FinancialTransaction («StmtMatch»), matchedBy/At audit |
+| `SupportDisbursement` | disbursementNo `DSB-1405-####` UQ; caseId + optional approved assistanceId; installmentNo/installmentCount + scheduledDate (installment support); payeePersonId + payeeNameSnapshot; paymentMethod bank_transfer/cash/pos; bankAccountId, referenceNo, receiptNo; amountToman Int; status pending_approval → approved → paid (failed/cancelled/reversed terminal); txnId → posted ledger transaction; approvedById ≠ createdById ≠ paidById (SoD); `reversalOfId` UQ; **Σ(pending+approved+paid) ≤ approved assistance balance enforced transactionally** |
+| `TransparencySnapshot` | snapshotNo `TRS-1405-##` UQ; titleFa, periodStart/End, scopeJson (module flags), dataJson (aggregate payload — the only thing the public module reads), validationJson (privacy scan + ledger-balance results); one-way status draft → validated → reviewed → approved → published → archived (previous publication auto-archived = version retention); version; created/validated/reviewed/approvedBy + timestamps (SoD: creator barred from review/approve/publish; approver barred from publish) |
+| `AuditFinding` | findingNo `AFD-1405-##` UQ; severity low/medium/high; subjectType (FinancialTransaction/SupportDisbursement/BankStatementLine/ReconciliationBatch/TransparencySnapshot/General) + subjectId/refNo; titleFa/detailFa; status open → acknowledged → resolved → closed; createdById (auditor), respondedById + responseNote, closedById/At — the auditor portal's only writable artifact |
+
+**Integrity rules (owner STAGE 5):** integer minor units everywhere (D-025); posted
+originals immutable, reversal = new mirror transaction; bridge postings idempotent per
+(refType, refId, postingKind); approvals are data-driven with creator ≠ approver (D-026);
+disbursements cannot exceed the approved assistance balance (D-027); unmatched bank lines
+stay open (D-028); the public transparency surface reads only published snapshot
+payloads that passed the privacy scanner (D-029). Verified by `stage5_verify.mjs`
+(127 checks, incl. the published statement identity A = L + E + (I − X)) and
+`tests/unit/stage5.test.ts` (38 tests).

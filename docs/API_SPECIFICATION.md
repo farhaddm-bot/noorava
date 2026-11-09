@@ -434,3 +434,72 @@ truth. Checkout honors `X-Idempotency-Key` (§7).
 **Error codes:** unchanged (§5) — plus `BUSINESS_RULE_VIOLATION` for workflow-map
 rejections (order/program/work-order/task transitions, over-issue stock, over-allocation,
 payout SoD) and `CONFLICT` for duplicates (enrollment, slug/sku, category).
+
+### 6.5 Shipped — Stage 5 (finance, accounting, transparency, auditor)
+
+Conventions unchanged (§2–§5). All money is integer Toman minor units (`amountToman`);
+posting is idempotent per `(refType, refId, postingKind)` (D-025); workflow-map and
+guard rejections surface as `BUSINESS_RULE_VIOLATION`, period overlap as `CONFLICT`.
+All verified by `scripts/stage5_verify.mjs` (126 checks).
+
+**Public transparency:**
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/api/v1/public/transparency` | guest | published snapshot payload only (aggregate; re-scanned for privacy on every read); `{published, snapshotNo, titleFa, period, data}` — never internal tables (D-029) |
+| GET | `/transparency` (page) | guest | public report page rendering the same snapshot |
+
+**Office — ledger & chart of accounts:**
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/api/v1/office/finance/accounts` | `ledger.view` | full CoA tree with ledger balances |
+| POST/PATCH | `/api/v1/office/finance/accounts(/:id)` | `finance.account.manage` | create/archive nodes; duplicate code → 409; posting to non-leaf refused |
+| GET | `/api/v1/office/finance/periods` | `ledger.view` | period list |
+| POST | `/api/v1/office/finance/periods` | `finance.period.manage` | overlap → 409 |
+| POST | `/api/v1/office/finance/periods/{id}/close` | `finance.period.manage` | validation gate; re-close → 400; posting into closed period refused |
+
+**Office — transactions, approvals, reversals, sync:**
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/api/v1/office/finance/transactions` | `ledger.view` | `q,kind,status,from,to,page,pageSize`; entries include account codes |
+| GET | `/api/v1/office/finance/transactions/{id}` | `ledger.view` | detail: entries (with classification), approvals, events, documents, reversal links |
+| POST | `/api/v1/office/finance/transactions` | `finance.transaction.create` | double-entry lines; `autoSubmit` opts into the approval chain; closed-period date → rejected |
+| POST | `/api/v1/office/finance/transactions/{id}/submit` · `…/{id}/act` (approve\|reject) · `…/{id}/reverse` | `finance.transaction.create` / `.approve` / `.reverse` | SoD: creator cannot approve; no double-signing; sensitive kinds ≥ 2 approvers (D-026); reversal posts a balanced mirror txn |
+| POST | `/api/v1/office/finance/sync` | `finance.sync.run` | idempotent posting back-fill (donation income/refunds, order revenue, producer accrual/payout, disbursements) — CEO deliberately denied |
+| GET/POST | `/api/v1/office/finance/transactions/{id}/documents` | `ledger.view` / `finance.transaction.create` | supporting documents (private storage, checksummed) |
+
+**Office — support disbursements:**
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/POST | `/api/v1/office/finance/disbursements` | `ledger.view` / `finance.disbursement.create` | installments + payee + method; **Σ(pending+approved+paid) ≤ approved balance enforced transactionally** (D-027) |
+| GET | `/api/v1/office/finance/disbursements/{id}` | `ledger.view` | headroom: approved / paid / remaining |
+| POST | `/api/v1/office/finance/disbursements/{id}` (body action: approve\|pay\|cancel; GET `…/{id}/headroom`) | `finance.disbursement.approve` / `.pay` | creator ≠ approver ≠ payer; pay posts the ledger txn + case paid-amount update |
+
+**Office — bank reconciliation:**
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/POST | `/api/v1/office/finance/banks` (+ PATCH `/{id}`) | `ledger.view` / `finance.bank.manage` | bank accounts with book balance; masked numbers only |
+| POST | `/api/v1/office/finance/banks/{id}/import` | `finance.bank.manage` | CSV statement import; checksum dedupe → 409 on replay |
+| GET | `/api/v1/office/finance/banks/{id}/lines` | `ledger.view` | statement lines + suggested match candidates (amount/date window/reference/bank id) |
+| POST | `/api/v1/office/finance/banks/lines/{id}` (body action: match\|unmatch\|ignore) | `finance.bank.reconcile` | manual-first with audit trail; re-match refused until unmatch; ignore requires note; **unmatched ≠ invalid** (D-028) |
+
+**Office — reports & dashboard:**
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/api/v1/office/finance/dashboard` | `ledger.view` | 10 mandated metrics + accounting balance vs available cash vs restricted funds |
+| GET | `/api/v1/office/finance/reports?kind=…` | `finance.report.view` | 11 kinds: income_statement, balance_sheet (A=L+E), cash_flow, donations, campaigns, expenses, case_disbursements, producer_payouts, bank_reconciliation, general_ledger, period_comparison; date/category filters |
+| GET | `/api/v1/office/finance/reports?kind=…&format=csv` | `finance.report.export` | CSV export (auditors included) |
+
+**Office — transparency console & auditor portal:**
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/POST | `/api/v1/office/transparency` | `transparency.manage` | snapshot list / create+build+validate+review (SoD per gate) |
+| POST | `/api/v1/office/transparency/{id}` (action: build/validate/review/approve/publish/archive) | `transparency.manage`; approve = CEO role; publish = `transparency.publish` | one-way pipeline; publisher ≠ approver ≠ creator; publishing archives the previous publication (D-029) |
+| GET | `/api/v1/office/audit-fin` | `finance.audit.view` | read-only overview (transactions, disbursements, statement lines, snapshots) |
+| GET/POST | `/api/v1/office/audit-findings` (+ PATCH `/{id}`) | `audit.finding.manage` / finance respond-resolve | auditor records → finance acknowledges/resolves → auditor closes (`AFD-1405-##`) |

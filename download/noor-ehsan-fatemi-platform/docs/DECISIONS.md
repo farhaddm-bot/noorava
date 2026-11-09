@@ -485,3 +485,121 @@ Iranian post/logistics providers plug in without touching order flows.
 
 **Consequences:** one integrated site; the simulated mirror shop section remains as a
 frozen historical page while `/shop` is the real, payment-backed store.
+
+---
+
+## D-025 — Double-entry core: integer minor units, immutable posted originals, mirror reversals
+
+**Date:** 2026-11-09 (Stage 5) · **Status:** Accepted
+
+**Context:** The owner requires a general accounting layer (STAGE 5 §1–§3) that keeps the
+eleven financial concepts separate, carries a traceable reference on every operation and
+uses a precision-safe monetary representation. Stage 3 already proved append-only
+patterns (allocations), Stage 4 the signed producer ledger (D-022).
+
+**Decision:** every posted `FinancialTransaction` carries balanced `LedgerEntry` sides
+(Σdebit = Σcredit enforced in `postOnce`, zero-amount refused). All money is **integer
+Toman minor units** (`*Toman: Int`) end to end — floats never touch amounts; display
+formatting is the only place a separator appears. Posting is idempotent per
+`(refType, refId, postingKind)` (the same donation/order/refund/payout can never post
+twice). Posted transactions are immutable; corrections create a **mirror reversal
+transaction** linked by `reversedByTxnId` (original flips to `reversed`, never edited).
+Posting bridges fan in from the business domains: donation income (+ restricted-fund
+credits to the 2201–2203 liability funds), order revenue, producer accrual/payout,
+donation refunds (contra-income / restricted release) and disbursements; a manual
+console lets finance record entries directly under the approval policy.
+
+**Consequences:** the general ledger is always balance-checkable (integration asserts
+A = L + E and GL debit = credit), reports derive from one source of truth, and business
+flows never hand-maintain balances. Verified by `stage5_verify.mjs` §1–§4, §8.
+
+---
+
+## D-026 — Approval policy is data: threshold bands, CEO gate, creator ≠ approver
+
+**Date:** 2026-11-09 (Stage 5) · **Status:** Accepted
+
+**Context:** STAGE 5 §4 requires configurable approval policies and thresholds, including
+separation of duties.
+
+**Decision:** the policy lives in `SystemSetting("finance.approval_policy")` as an array
+of bands (`DEFAULT_APPROVAL_POLICY`: ≤50M → 1 approver, ≤200M → 2, above → 2 with a
+CEO-level sign-off). `requiredApprovals(amount, kind)` resolves the band; sensitive kinds
+(`adjustment`, `refund`) always demand ≥ 2 distinct approvers. The service refuses a
+creator approving their own transaction and the same user signing one transaction twice;
+every decision writes an append-only `TransactionApproval` + `TransactionEvent` history.
+Disbursements additionally separate creator ≠ approver ≠ payer.
+
+**Consequences:** threshold changes are a settings edit, not a deploy; SoD is enforced in
+one place for every approval family. Verified by `stage5_verify.mjs` §3, §5.
+
+---
+
+## D-027 — Support disbursements never exceed the approved assistance balance
+
+**Date:** 2026-11-09 (Stage 5) · **Status:** Accepted
+
+**Context:** STAGE 5 §5: paying approved support cases must prevent over-payment against
+the approved available balance and support installments.
+
+**Decision:** `SupportDisbursement` executes approved `Assistance` rows (or direct case
+payments) as `DSB-1405-####` documents with installments (`installmentNo/installmentCount`,
+scheduled dates), payee snapshot, payment method, bank reference and receipt number. The
+service recomputes Σ(pending + approved + paid) for the case inside the same interactive
+transaction as the create and rejects any amount that would exceed the approved balance;
+`paid` rows post their ledger transaction (`postingKind=disbursement`) and roll the case's
+paid/remaining figures up from the ledger.
+
+**Consequences:** an over-payment is structurally impossible rather than a UI warning;
+remaining amounts are always reconcilable to the ledger. Verified by `stage5_verify.mjs` §5.
+
+---
+
+## D-028 — Bank reconciliation is manual-first; unmatched is a state, not an error
+
+**Date:** 2026-11-09 (Stage 5) · **Status:** Accepted
+
+**Context:** STAGE 5 §6: import statements where formats exist, match on amount/date/
+reference/bank identifier, audit every manual action, and never treat an unmatched bank
+transaction as automatically invalid.
+
+**Decision:** `BankAccount` stores only masked numbers/IBAN fragments (full numbers are
+never persisted). Statement imports (`BSI-1405-####`) are checksum-deduped per account;
+the documented CSV format is parsed (`parseStatementCsv`), other formats stay behind the
+same import seam until the bank is chosen. Each `BankStatementLine` is `unmatched` /
+`matched` / `ignored`; the UI suggests candidates by amount + date window + reference
+number + bank identifier, but the match is a human decision recorded with `matchRule`,
+matcher and timestamp; re-matching a matched line is refused until it is explicitly
+unmatched; `ignored` requires a note. Unmatched lines simply remain open work.
+
+**Consequences:** reconciliation state is fully auditable and reversible; nothing is
+silently dropped or auto-invalidated. Verified by `stage5_verify.mjs` §6.
+
+---
+
+## D-029 — Public transparency reads versioned approved snapshots through a privacy scanner
+
+**Date:** 2026-11-09 (Stage 5) · **Status:** Accepted
+
+**Context:** STAGE 5 §8–§9: configurable public publication of financial aggregates with
+a controlled pipeline, historical version retention, and an absolute ban on private donor
+details, beneficiary identities, bank numbers and confidential documents. The auditor
+portal (§10) must be read-only with findings as the only writable artifact.
+
+**Decision:** `TransparencySnapshot` (`TRS-1405-##`) moves one-way through
+`draft → validated → reviewed → approved → published → archived`; each gate is a
+different actor where SoD applies (creator cannot review/approve/publish; approver cannot
+publish; approve is CEO-only; publish needs `transparency.publish`). Validation runs a
+**privacy scanner** — a structural whitelist (top-level keys), a forbidden-key regex
+(phone/national/sheba/account/iban/card/email/donor/…), length caps and shape checks for
+IBAN/bank numbers and Iranian phone numbers — plus a whole-ledger balance assertion;
+failing either blocks publication. Publishing archives the previous published snapshot
+(versions retained) and the public page + `GET /api/v1/public/transparency` read only the
+published row's aggregate payload, re-scanned on every read — never the accounting
+tables. Auditors get `finance.audit.view` (read-only console + permitted report export)
+and `audit.finding.manage`; `AuditFinding` (`AFD-1405-##`) flows auditor → finance
+(acknowledge/resolve) → auditor (close).
+
+**Consequences:** a privacy regression cannot leak through the public surface even if a
+builder bug changes the payload shape; transparency becomes a settings-gated scope choice
+per period. Verified by `stage5_verify.mjs` §10–§11 and the scanner unit tests.

@@ -5,6 +5,155 @@
 
 ---
 
+## Stage 5 — Finance, Accounting and Financial Transparency ✅ COMPLETE
+
+**Date:** 2026-11-09 · **Per:** owner's STAGE 5 prompt (12 modules). Builds directly on the
+Stage 3 payment/allocation domain, Stage 4 producer ledger & store revenue (D-020…D-024)
+and delivers the general double-entry finance module the earlier reports deferred.
+
+### What was shipped
+
+1. **Financial architecture (§1):** the eleven mandated concepts are separate models and
+   separate services — `PaymentTransaction` (Stage 3), `Donation`, `DonationAllocation`,
+   `Expense`-family transactions, `SupportDisbursement`, `Order`/`OrderItem` sales
+   revenue, `ProducerEntitlement`/`ProducerPayout`, `Refund`, `BankStatementLine`,
+   `FinancialTransaction`+`LedgerEntry` (accounting), and 11 report kinds. Nothing is
+   interchangeable; every posting carries `(refType, refId, refNo)` traceability back to
+   its source record. Double-entry implemented per **D-025**: every posted
+   `FinancialTransaction` has balanced `LedgerEntry` sides (debitToman Σ = creditToman Σ,
+   enforced in `postOnce`), integer Toman minor units everywhere (`amountToman: Int`),
+   **no floating-point money anywhere**.
+2. **Chart of accounts (§2):** configurable hierarchical `FinanceAccount` tree (code
+   prefixes, `parentAccountId`, five classifications asset/liability/equity/income/
+   expense, `normalSide`, `kind`, leaf-only posting via `isPostable`); seeded 37-account
+   CoA (1010 banks, 1021 cash, 1030 gateway clearing, 2100 producer payable, 2201–2203
+   restricted funds, 3100 net assets, 4101+ income, 5100+ expenses). `AccountingPeriod`
+   with open/closing/closed lifecycle, overlap rejection (409), close validation and
+   **posting into a closed period is refused**.
+3. **Financial transactions (§3):** `FinancialTransaction` supports all seven kinds
+   (income | expense | transfer | refund | adjustment | payment | disbursement) with
+   unique `FTX-1405-#####` reference, date, integer amount, currency `IRT`, description,
+   source/destination labels, category (lookup), related entity (`refType/refId/refNo`),
+   supporting documents (`FinanceDocument`, private storage + checksum), creator,
+   approver(s), status machine `draft → pending_approval → approved|rejected → posted →
+   reversed` and a full `TransactionEvent` audit history. Posted originals are immutable;
+   **reversal = a new mirror transaction** linked by `reversedByTxnId` (D-025).
+4. **Approval workflows (§4):** configurable policy stored in `SystemSetting`
+   (`finance.approval_policy`: per-kind thresholds, low-value single approval, high-value
+   two-level chain CEO at L2); `requiredApprovals()` computes the level set per
+   transaction; **creator can never approve their own transaction** and the same
+   approver cannot sign twice (service + DB guards, verified); sensitive kinds
+   (`adjustment`, `refund` — `SENSITIVE_KINDS`) always require the full chain with audit trail.
+5. **Support disbursement (§5):** `SupportDisbursement` `DSB-1405-####` executes APPROVED
+   assistance — installments (`installmentNo/installmentCount`, scheduled dates), payee
+   snapshot, payment method (bank_transfer/cash/pos), bank reference, receipt number,
+   approval (SoD: creator ≠ approver ≠ payer), and a transactional **over-payment guard**:
+   Σ(pending+approved+paid) ≤ approved assistance balance (rejection verified in
+   integration). Paying posts the ledger transaction (`postingKind=disbursement`) and
+   updates case paid/remaining amounts; reconciliation via bank reference.
+6. **Bank reconciliation (§6):** `BankAccount` (masked account/IBAN — full numbers never
+   stored), statement imports `BSI-1405-####` (CSV format documented in-module;
+   checksum-deduped), `BankStatementLine` matching by amount + date window + reference
+   number + bank identifier with suggested candidates; **manual-first reconciliation with
+   audit trail** (`matchRule`, matchedBy/At), re-match refusal, explicit `ignored` state;
+   **an unmatched line stays unmatched — never auto-invalidated** (STAGE 5 §6); book
+   balance vs statement delta surfaced on the dashboard.
+7. **Financial dashboard (§7):** `/office/finance` shows total income, total expenses,
+   donations, campaign funding, case disbursements, store revenue, producer liabilities,
+   bank balances, pending approvals and unreconciled counts — plus the mandated
+   distinction between **accounting balances (ledger), available cash (bank book minus
+   in-flight) and restricted funds (2201–2203 liability funds)**.
+8. **Transparency module (§8):** public `/transparency` page + `GET /api/v1/public/
+   transparency` render **only the currently published snapshot** (aggregate payload
+   re-scanned for privacy on every read) with **all nine mandated publication items** as
+   configurable scope flags: donation totals, expense totals, campaign financial
+   progress, case funding progress, income/expense summaries, summary financial
+   statements (A = L + E + I − X asserted), owner-curated audit-report entries
+   (`transparency.audit_reports` — nothing auto-exposed), store revenue, transaction
+   counts and the reporting period. No donor details, no beneficiary identities, no bank
+   numbers, no confidential documents — enforced by the whitelist scanner (D-029).
+9. **Transparency pipeline (§9):** `TransparencySnapshot` `TRS-1405-##` one-way workflow
+   `draft → validated → reviewed → approved → published → archived` — build (aggregate
+   engine) → validate (privacy scan + ledger balance gate) → review (CEO, SoD: creator
+   barred) → approve (CEO only) → publish (`transparency.publish`, publisher ≠ approver,
+   previous publication auto-archived = **history retained**). The public module reads
+   only published snapshot rows — never internal accounting tables.
+10. **Auditor portal (§10):** `/office/audit-fin` — read-only console (transactions with
+    entries/approvals, disbursements, statement lines, snapshot validation) + permitted
+    report export (`finance.report.export`) + `AuditFinding` `AFD-1405-##` workflow
+    (auditor records → finance acknowledges/resolves → auditor closes). Auditors hold **no
+    mutating finance permission**; transaction create/reverse are denied (verified).
+11. **Financial reports (§11):** all 11 kinds live under `GET /api/v1/office/finance/
+    reports?kind=…` with date/category filters, CSV export (`finance.report.export`) and
+    permission-gated access (`finance.report.view`): income statement, balance sheet
+    (asserts A = L + E), cash flow, donations, campaigns, expenses, case disbursements,
+    producer payouts, bank reconciliation, general ledger (totals balance) and period
+    comparison.
+12. **Testing (§12):** unit suite `tests/unit/stage5.test.ts` (38 tests) + integration
+    `scripts/stage5_verify.mjs` (**127 checks**) — accounting integrity, double-entry
+    balancing, allocation/posting consistency (idempotent sync), approval policies + SoD,
+    reversals, refunds, bank reconciliation, publication permissions (privacy scanner +
+    public API denials) — see Verification.
+
+### Verification
+
+| Item | Result |
+|---|---|
+| Unit tests (`bun test`) | **163/163** (38 stage-5: double-entry balancing, approval policy thresholds/SoD, disbursement balance guard, CSV parser, privacy scanner incl. phone-shape precision + new §8 sections, workflow maps, code generators, posting-account ↔ CoA constants) |
+| Integration (`scripts/stage5_verify.mjs`) | **127/127** — posting sync (500 donation incomes) idempotent; restricted donation → liability fund credit; manual double-entry with configurable approval chain (creator barred, repeat signature barred, CEO L2); rejection flow; auditor read-only denials; reversal mirror keeps ledger balanced (−2M expense exact); disbursement lifecycle with SoD + over-payment refusal + case paid-amount update; bank import dedupe, candidate matching, manual match audit trail, unmatch, ignore, book-balance delta; guest checkout → revenue + producer accrual postings; refund contra-income posting (balanced); **all 11 reports** incl. A=L+E and GL balance; transparency full pipeline with SoD gates, public API exposure rules, statement identity A = L + E + (I − X), version archiving; auditor finding lifecycle; period close + closed-period posting refusal + overlap rejection; CoA tree + create/duplicate denials; 8 office pages render + 307 denials; mirror + `/shop` regression |
+| Stage 1–4 regression | **51/51 · 92/92 · 115/115 · 130/130** still green |
+| Lint | 0 errors / 0 warnings |
+| Build | `next build` ✓ compiled successfully (standalone output) |
+
+### Notable fixes found by verification
+
+- **Transparency pipeline was inoperable end-to-end:** `actOnSnapshot` looked actions up
+  in the status→status flow map (`TRANSPARENCY_FLOW["validate"]` = undefined →
+  "Unknown action"), so validate/review/approve/publish always failed. Fixed with an
+  explicit action→target-status map (`ACTION_TARGET_STATUS`) + `SnapshotAction` type;
+  the full 6-gate pipeline now runs green.
+- **Disbursement approve AND pay guards double-counted their own amount:** `reserved`
+  already contains the disbursement being decided (pending_approval/approved are part of
+  reserved), so requiring `remaining ≥ amount` demanded 2× headroom and refused
+  legitimate first installments on a fresh case (the approve fix surfaced the identical
+  latent bug in the pay guard on the next run). Both actions now check the case-level
+  commit: Σ committed excluding self + self ≤ approvedTotal.
+- **Privacy scanner false positive:** the generic phone-shape regex flagged public
+  campaign titles containing numeric artifacts (epoch-style test slugs, year numbers) —
+  tightened `PHONE_SHAPE` to real Iranian phone shapes (`09xx…`, `09xx xxxxxxx`,
+  `+98…`) while every genuine mobile/landline still trips the gate (unit tests pin both
+  directions).
+- **Public statement figures** are signed by account normal side over the same status
+  set as the dashboard (posted + reversed — reversed pairs cancel completely), so the
+  published summary satisfies assets = liabilities + net assets + income − expenses
+  exactly; clamping to zero (first attempt) silently broke the identity.
+- **Verify-script idempotency:** period-closing tests now query existing periods and
+  pick the newest unused historical year (uid-modulo colliding across runs caused 409
+  overlap). Refund fixture selection now requires a donation that already has a posted
+  income posting (the posting bridge deliberately declines to post a refund against an
+  unposted donation — audit-consistency rule, documented in `posting.service.ts`).
+  Suite header documents the elevated rate-limit env for verification runs.
+
+### Known limitations (explicit, non-blocking)
+
+- Statement import supports the documented CSV format (`parseStatementCsv`); OFX/XLSX
+  parsers are stubs behind the same import seam until the bank is chosen (OD-01 family).
+- The posting sync back-fills in batches of 500 (oldest-first); brand-new donations are
+  posted by the payment flow immediately, so sync lag only matters for legacy imports.
+- Producer payout **bank file export** rides the producer-payout report CSV; a real bank
+  batch-file format arrives with the PSP/bank decisions.
+- Refund postings require an existing income posting (else the sync posts net — see
+  posting.service comment); a dedicated contra account per gateway clearing cycle is a
+  future refinement.
+- Real PSP/bank/SMS open decisions (OD-01…) unchanged; the sandbox gateway feeds the
+  same posting bridges a real provider will.
+
+### Next stage
+
+**Stage 6 per the owner's next prompt.** Stage 5 code is frozen until then.
+
+---
+
 ## Stage 4 — Empowerment, Production, E-commerce, Inventory & Fulfillment ✅ COMPLETE
 
 **Date:** 2026-11-09 · **Per:** owner's STAGE 4 prompt (12 modules). Stage 3 report's

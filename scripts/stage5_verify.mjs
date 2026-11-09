@@ -6,6 +6,9 @@
  * consistency, approval policies, reversals, refunds, bank reconciliation,
  * publication permissions (+ disbursements, auditor portal, period closing).
  * Usage: node scripts/stage5_verify.mjs [BASE_URL]
+ * NOTE: run against a server with an elevated mutating rate limit, e.g.
+ *       NEC_RL_MUTATING=1200 NEC_RL_READ=1200 npm run dev  — the suite issues
+ *       far more than 60 mutations per minute from one IP by design.
  */
 const BASE = process.argv[2] || "http://localhost:3000";
 let passed = 0;
@@ -139,20 +142,21 @@ const syncDeny = await call(ceo, "POST", "/api/v1/office/finance/sync", {});
 check("sync denied without finance.sync.run (CEO lacks it)", syncDeny.status === 403, `${syncDeny.status}`);
 
 // restricted donation → restricted fund account
-const dons = await call(finance, "GET", "/api/v1/office/donations?pageSize=50");
+const dons = await call(finance, "GET", "/api/v1/office/donations?pageSize=100");
 const restrictedVerified = (dons.json?.data ?? []).find((d) => d.status === "verified" && d.restriction === "case" && d.isMonetary);
 check("fixture: verified case-restricted donation exists", !!restrictedVerified, JSON.stringify((dons.json?.data ?? []).slice(0, 3).map((d) => [d.donationNo, d.status, d.restriction])));
 {
-  // pick a case-restricted donation whose posting already exists (sync batches
-  // the 500 oldest — the very newest may be queued for the next sync)
+  // pick a case-restricted donation whose posting ALREADY exists (the posting
+  // sync batches the 500 oldest — the very newest may be queued for the next
+  // sync, so scan up to 15 candidates across the newest 100 donations)
   let entries = [];
-  for (const d of (dons.json?.data ?? []).filter((x) => x.status === "verified" && x.restriction === "case" && x.isMonetary).slice(0, 8)) {
+  for (const d of (dons.json?.data ?? []).filter((x) => x.status === "verified" && x.restriction === "case" && x.isMonetary).slice(0, 15)) {
     const sr = await call(finance, "GET", `/api/v1/office/finance/transactions?q=${d.donationNo}&pageSize=10`);
     const rp = (sr.json?.data ?? []).find((t) => t.postingKind === "donation_income");
     if (!rp) continue;
     const det = await call(finance, "GET", `/api/v1/office/finance/transactions/${rp.id}`);
-    entries = det?.json?.data?.entries ?? [];
-    break;
+    const found = det?.json?.data?.entries ?? [];
+    if (found.length) { entries = found; break; }
   }
   check("restricted donation posting credits a restricted_fund (liability) account",
     entries.some((e) => e.creditToman > 0 && (e.account?.classification ?? "") === "liability"), JSON.stringify(entries.map((e) => [e.account?.code, e.account?.classification])));
@@ -347,9 +351,21 @@ await pace();
 
 // ---------------------------------------------------------------------
 section("8. refund posting (§12 — refunds)");
-const donList = await call(finance, "GET", "/api/v1/office/donations?pageSize=100");
-const refundTarget = (donList.json?.data ?? []).find((d) => d.status === "verified" && d.isMonetary && d.restriction === "unrestricted" && (d.amountToman ?? 0) > 100_000);
-check("fixture: verified unrestricted donation for refund", !!refundTarget, JSON.stringify((donList.json?.data ?? []).slice(0, 4).map((d) => [d.donationNo, d.status, d.restriction])));
+// The posting bridge only posts a refund against a donation that already has a
+// posted income posting (audit-consistency rule — a refund with no income
+// posting would double-reduce). Pick an eligible fixture: verified, monetary,
+// unrestricted, >100k, WITH a posted donation_income posting.
+let refundTarget = null;
+for (let page = 1; page <= 5 && !refundTarget; page++) {
+  const dl = await call(finance, "GET", `/api/v1/office/donations?pageSize=100&page=${page}`);
+  for (const d of dl.json?.data ?? []) {
+    if (!(d.status === "verified" && d.isMonetary && d.restriction === "unrestricted" && (d.amountToman ?? 0) > 100_000)) continue;
+    const t = await call(finance, "GET", `/api/v1/office/finance/transactions?q=${d.donationNo}&pageSize=5`);
+    if ((t.json?.data ?? []).some((x) => x.postingKind === "donation_income" && x.status === "posted")) { refundTarget = d; break; }
+  }
+}
+check("fixture: verified unrestricted donation for refund", !!refundTarget, refundTarget ? refundTarget.donationNo : "no eligible donation with income posting found");
+if (refundTarget) {
 const refundPostingBefore = (await call(finance, "GET", "/api/v1/office/finance/transactions?pageSize=100")).json.data.filter((t) => t.postingKind === "donation_refund").length;
 const prop = await call(finance, "POST", "/api/v1/office/refunds", { donationId: refundTarget.id, amountToman: 100_000, reason: `آزمون بازگشت مرحله ۵ ${uid}` });
 check("refund proposed", prop.status === 201, JSON.stringify(prop.json?.error));
@@ -361,6 +377,13 @@ check("refund processed", refundProcess.status === 200, JSON.stringify(refundPro
 const refundPostingsNow = (await call(finance, "GET", "/api/v1/office/finance/transactions?pageSize=100")).json.data.filter((t) => t.postingKind === "donation_refund");
 check("refund → contra-income/restricted posting recorded", refundPostingsNow.length === refundPostingBefore + 1, `${refundPostingBefore} → ${refundPostingsNow.length}`);
 check("refund posting balanced", refundPostingsNow.every((t) => (t.entries ?? []).reduce((s, e) => s + e.debitToman, 0) === (t.entries ?? []).reduce((s, e) => s + e.creditToman, 0)));
+} else {
+  check("refund proposed (no fixture — skipped)", false);
+  check("refund approved by CEO (no fixture — skipped)", false);
+  check("refund processed (no fixture — skipped)", false);
+  check("refund → contra-income/restricted posting recorded (no fixture — skipped)", false);
+  check("refund posting balanced (no fixture — skipped)", false);
+}
 await pace();
 
 // ---------------------------------------------------------------------
@@ -413,6 +436,9 @@ const pub1 = await rawCall(makeJar(), "GET", "/api/v1/public/transparency");
 check("public transparency API exposes ONLY the published snapshot", pub1.json?.data?.published === true && pub1.json?.data?.snapshotNo === publish.json?.data?.snapshotNo, JSON.stringify(pub1.json?.data?.snapshotNo));
 check("public payload has no private fields", !JSON.stringify(pub1.json?.data).match(/donorName|phone|nationalId|sheba|accountNumber/), "clean");
 check("public payload contains mandated aggregates", !!pub1.json?.data?.data && Object.keys(pub1.json?.data?.data).length > 0, JSON.stringify(Object.keys(pub1.json?.data?.data ?? {})));
+const stmts = pub1.json?.data?.data?.statements;
+check("public statement figures satisfy A = L + E + (I − X)",
+  !!stmts && stmts.totalAssetsToman === stmts.totalLiabilitiesToman + stmts.netAssetsToman + stmts.totalIncomeToman - stmts.totalExpenseToman, JSON.stringify(stmts));
 const transPage = await fetch(`${BASE}/transparency`, { redirect: "manual" });
 check("public /transparency page renders 200", transPage.status === 200);
 
@@ -460,14 +486,21 @@ check("auditor portal 307-denied for social worker (deny-by-default)", auditPage
 
 // ---------------------------------------------------------------------
 section("12. period closing (§2)");
-const pCreate = await call(finance, "POST", "/api/v1/office/finance/periods", { nameFa: `دورهٔ آزمون بستن ${uid}`, startDate: "2025-03-21", endDate: "2026-03-20" });
+// Unique historical fiscal year per run so repeated verify runs never collide
+// with the seeded 1404/1405 periods or earlier runs (idempotency): query the
+// existing periods and pick the newest unused year going backwards from 1999.
+const existingPeriods = (await call(finance, "GET", "/api/v1/office/finance/periods?pageSize=100")).json?.data ?? [];
+const usedYears = new Set(existingPeriods.map((p) => new Date(p.startDate).getUTCFullYear()));
+let py = 1999;
+while (usedYears.has(py)) py--;
+const pCreate = await call(finance, "POST", "/api/v1/office/finance/periods", { nameFa: `دورهٔ آزمون بستن ${uid}`, startDate: `${py}-01-01`, endDate: `${py}-12-29` });
 check("past period created", pCreate.status === 201, JSON.stringify(pCreate.json?.error));
 const pClose = await call(ceo, "POST", `/api/v1/office/finance/periods/${pCreate.json?.data?.id}/close`, {});
 check("period closes after validation", pClose.status === 200 && pClose.json?.data?.status === "closed", JSON.stringify(pClose.json?.error));
 const pReclose = await call(ceo, "POST", `/api/v1/office/finance/periods/${pCreate.json?.data?.id}/close`, {});
 check("re-closing a closed period rejected", pReclose.status === 400);
 const closedTxn = await call(finance, "POST", "/api/v1/office/finance/transactions", {
-  kind: "expense", date: "2025-06-01", description: `ثبت در دورهٔ بسته ${uid}`,
+  kind: "expense", date: `${py}-06-01`, description: `ثبت در دورهٔ بسته ${uid}`,
   lines: [
     { accountCode: "5201", debitToman: 100_000, creditToman: 0 },
     { accountCode: "1021", debitToman: 0, creditToman: 100_000 },
@@ -475,7 +508,7 @@ const closedTxn = await call(finance, "POST", "/api/v1/office/finance/transactio
   autoSubmit: true,
 });
 check("posting into a closed period rejected", closedTxn.status === 400 && codeOf(closedTxn) === "BUSINESS_RULE_VIOLATION", JSON.stringify(closedTxn.json?.error));
-const pOverlap = await call(finance, "POST", "/api/v1/office/finance/periods", { nameFa: `دورهٔ هم‌پوشان ${uid}`, startDate: "2025-06-01", endDate: "2026-06-01" });
+const pOverlap = await call(finance, "POST", "/api/v1/office/finance/periods", { nameFa: `دورهٔ هم‌پوشان ${uid}`, startDate: `${py}-06-01`, endDate: `${py + 1}-06-01` });
 check("overlapping period rejected", pOverlap.status === 409, `${pOverlap.status}`);
 const pDeny = await call(officer, "POST", `/api/v1/office/finance/periods/${pCreate.json?.data?.id}/close`, {});
 check("period close denied without finance.period.manage", pDeny.status === 403, `${pDeny.status}`);

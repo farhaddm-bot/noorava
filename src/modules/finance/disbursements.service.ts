@@ -157,7 +157,11 @@ export async function actOnDisbursement(
       throw errors.business("Separation of duties on payment", "تفکیک وظایف در پرداخت رعایت نشده است.");
     }
     const headroom = await caseDisbursementHeadroom(dsb.caseId);
-    if (headroom.remaining < dsb.amountToman) {
+    // `reserved` includes this approved-but-unpaid disbursement's own amount —
+    // do not double-count it (same rule as approve): the case-level commit
+    // Σ(committed excluding self) + self must not exceed approvedTotal.
+    const committedExcludingSelf = headroom.reserved - dsb.amountToman;
+    if (committedExcludingSelf + dsb.amountToman > headroom.approvedTotal) {
       throw errors.business("Approved balance changed — disbursement no longer covered", "مانده تأییدشده کافی نیست؛ پرداخت متوقف شد.");
     }
     const bankAccountId = payload.bankAccountId ?? dsb.bankAccountId;
@@ -248,7 +252,13 @@ export async function actOnDisbursement(
 
   if (action === "approve") {
     const headroom = await caseDisbursementHeadroom(dsb.caseId);
-    if (headroom.remaining < dsb.amountToman) {
+    // `reserved` already contains this pending disbursement's own amount (it is
+    // still in pending_approval), so requiring remaining ≥ amount here would
+    // double-count it. The commit check is case-level: Σ(committed excluding
+    // self) + self ≤ approvedTotal — i.e. reserved must not exceed approved
+    // (STAGE 5 §5: never pay more than the approved available balance).
+    const committedExcludingSelf = headroom.reserved - dsb.amountToman;
+    if (committedExcludingSelf + dsb.amountToman > headroom.approvedTotal) {
       throw errors.business("Approved balance is insufficient", "مانده تأییدشده کافی نیست.");
     }
     const row = await db.supportDisbursement.update({

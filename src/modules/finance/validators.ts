@@ -194,6 +194,8 @@ export const snapshotCreateSchema = z.object({
       incomeExpenseSummary: z.boolean().default(true),
       storeRevenue: z.boolean().default(true),
       transactionCount: z.boolean().default(true),
+      financialStatements: z.boolean().default(true),
+      auditReports: z.boolean().default(true),
     })
     .partial()
     .default({}),

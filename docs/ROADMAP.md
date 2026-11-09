@@ -246,5 +246,5 @@ ledger.
   **Stage 3 ✅ (owner's STAGE 3 = donors, donations, campaigns & corporate sponsorship —
   roadmap S4 scope minus the immutable ledger, which moves to Stage 4 with the owner's
   next prompt)** — see `DEVELOPMENT_PROGRESS.md` for completion reports.
-- **Stage 4 (owner's numbering — empowerment/production/commerce/inventory) shipped 2026-11-09;** see DEVELOPMENT_PROGRESS. The roadmap's original "Stage 4 ledger" scope was delivered inside it as the append-only producer ledger (D-022) — a general double-entry finance module remains a future stage. Stage 3 implementation is
-  frozen until then.
+- **Stage 4 (owner's numbering — empowerment/production/commerce/inventory) shipped 2026-11-09;** the roadmap's original "Stage 4 ledger" scope landed as the append-only producer ledger (D-022).
+- **Stage 5 (owner's numbering — finance, accounting & financial transparency) shipped 2026-11-09;** the general double-entry module the earlier reports deferred is now live (D-025…D-029): chart of accounts + periods, 7-kind transactions with configurable approvals and SoD, mirror reversals, support disbursements with an over-payment guard, manual-first bank reconciliation, public transparency via approved versioned snapshots behind a privacy scanner, a read-only auditor portal with findings, and all 11 financial reports. See `DEVELOPMENT_PROGRESS.md` (Stage 5 report) and `DATA_MODEL.md` §13. Stage 5 code is frozen until STAGE 6.

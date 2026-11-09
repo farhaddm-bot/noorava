@@ -1365,6 +1365,9 @@ async function main() {
       { maxToman: null, levels: 2, requiresCeo: true },
     ]),
     "finance.sensitive_kinds": JSON.stringify(["adjustment", "refund"]),
+    // STAGE 5 §8 — audit reports are publishable but ONLY owner-curated entries
+    // (title + period + optional public URL); nothing is auto-exposed.
+    "transparency.audit_reports": JSON.stringify([]),
   };
   for (const [key, valueJson] of Object.entries(policyDefaults)) {
     await db.systemSetting.upsert({

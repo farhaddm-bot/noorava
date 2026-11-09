@@ -38,7 +38,7 @@ single-team monolith.
 ```
 src/
 ├─ app/                          # thin routing layer only
-│  ├─ (public)/…                 # public website + portal routes  (/, /login, /register, /account, …)
+│  ├─ (public)/…                 # public website + portal routes  (/, /login, /register, /account, /shop, /donate, /transparency, …)
 │  ├─ /office/…                  # internal portal (login + dashboard + domain pages)
 │  └─ /api/…                     # JSON API (English contracts, Persian messages allowed in errors' userMessage)
 ├─ modules/                      # domain layer — the heart of the system
@@ -47,7 +47,8 @@ src/
 │  ├─ cases/                     # support cases + approvals + assistance allocation
 │  ├─ donors/                    # donors (individual/corporate) + sponsorships
 │  ├─ donations/                 # donations, recurring pledges, campaigns
-│  ├─ finance/                   # immutable ledger, reversals, reconciliation, approvals
+│  ├─ finance/                   # double-entry ledger (D-025), approvals, disbursements,
+│  │                             # bank reconciliation, transparency pipeline, auditor
 │  ├─ empowerment/               # programs + enrollment
 │  ├─ catalog/                   # producers + products (publish workflow)
 │  ├─ inventory/                 # stock + append-only movements + production

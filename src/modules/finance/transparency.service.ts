@@ -25,6 +25,16 @@ export const TRANSPARENCY_FLOW: Record<string, string> = {
   published: "archived",
 };
 
+// Pipeline actions → the status they produce (FLOW maps status → next status).
+const ACTION_TARGET_STATUS: Record<string, string> = {
+  validate: "validated",
+  review: "reviewed",
+  approve: "approved",
+  publish: "published",
+  archive: "archived",
+};
+export type SnapshotAction = "build" | "validate" | "review" | "approve" | "publish" | "archive";
+
 export interface SnapshotScope {
   donationTotals?: boolean;
   expenseTotals?: boolean;
@@ -33,13 +43,17 @@ export interface SnapshotScope {
   incomeExpenseSummary?: boolean;
   storeRevenue?: boolean;
   transactionCount?: boolean;
+  /** Aggregate statement figures (assets/liabilities/net assets/income/expenses). */
+  financialStatements?: boolean;
+  /** Owner-curated public audit-report entries (SystemSetting transparency.audit_reports). */
+  auditReports?: boolean;
 }
 
 // ---------------------------------------------------------------------------
 // Snapshot builder — aggregates ONLY; no identifiers, no free text.
 // ---------------------------------------------------------------------------
 export async function buildSnapshotData(periodStart: Date, periodEnd: Date, scope: SnapshotScope) {
-  const s = { donationTotals: true, expenseTotals: true, campaigns: true, cases: true, incomeExpenseSummary: true, storeRevenue: true, transactionCount: true, ...scope };
+  const s = { donationTotals: true, expenseTotals: true, campaigns: true, cases: true, incomeExpenseSummary: true, storeRevenue: true, transactionCount: true, financialStatements: true, auditReports: true, ...scope };
   const win = { from: periodStart, to: periodEnd };
   const data: Record<string, unknown> = {
     meta: { periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString(), generatedAt: new Date().toISOString() },
@@ -113,6 +127,53 @@ export async function buildSnapshotData(periodStart: Date, periodEnd: Date, scop
     });
     data.store = { revenueToman: agg._sum.totalToman ?? 0, paidOrders: agg._count };
   }
+  if (s.financialStatements) {
+    // Aggregate statement figures from the ledger — signed by account normal side
+    // (income = credit−debit, expense = debit−credit), NO clamping, same status
+    // set as the finance dashboard (posted + reversed) so a reversed transaction
+    // and its mirror cancel completely and the public identity holds exactly:
+    //   assets = liabilities + net assets + income − expenses. Integers only.
+    const clsSum = async (classification: string) => {
+      const agg = await db.ledgerEntry.aggregate({
+        where: { account: { classification }, txn: { status: { in: ["posted", "reversed"] } } },
+        _sum: { debitToman: true, creditToman: true },
+      });
+      return { debit: agg._sum.debitToman ?? 0, credit: agg._sum.creditToman ?? 0 };
+    };
+    const [inc, exp, assets, liab, eq] = await Promise.all([
+      clsSum("income"), clsSum("expense"),
+      clsSum("asset"), clsSum("liability"), clsSum("equity"),
+    ]);
+    data.statements = {
+      totalIncomeToman: inc.credit - inc.debit,
+      totalExpenseToman: exp.debit - exp.credit,
+      totalAssetsToman: assets.debit - assets.credit,
+      totalLiabilitiesToman: liab.credit - liab.debit,
+      netAssetsToman: eq.credit - eq.debit,
+    };
+  }
+  if (s.auditReports) {
+    // STAGE 5 §8: audit reports are publishable, but ONLY what the owner
+    // explicitly curates in SystemSetting("transparency.audit_reports") — a
+    // JSON array of { titleFa, periodFa, url? }. Nothing is auto-exposed.
+    const setting = await db.systemSetting.findUnique({ where: { key: "transparency.audit_reports" } });
+    let entries: Array<{ titleFa: string; periodFa: string; url?: string }> = [];
+    if (setting) {
+      try {
+        const parsed = JSON.parse(setting.valueJson) as unknown;
+        if (Array.isArray(parsed)) {
+          entries = parsed
+            .filter((x): x is { titleFa: string; periodFa: string; url?: string } =>
+              !!x && typeof x === "object" && typeof (x as { titleFa?: unknown }).titleFa === "string" && typeof (x as { periodFa?: unknown }).periodFa === "string")
+            .slice(0, 20)
+            .map((x) => ({ titleFa: String(x.titleFa).slice(0, 120), periodFa: String(x.periodFa).slice(0, 60), ...(x.url ? { url: String(x.url).slice(0, 300) } : {}) }));
+        }
+      } catch {
+        entries = [];
+      }
+    }
+    data.auditReports = { count: entries.length, reports: entries };
+  }
   if (s.transactionCount) {
     const [donations, orders, dsb] = await Promise.all([
       db.donation.count({ where: { donatedAt: { gte: win.from, lte: win.to }, status: { not: "pending" } } }),
@@ -128,8 +189,13 @@ export async function buildSnapshotData(periodStart: Date, periodEnd: Date, scop
 // Privacy scanner — the gate between internal data and publication.
 // ---------------------------------------------------------------------------
 const FORBIDDEN_KEY = /phone|national|sheba|account|iban|card|email|address|donor|person|user|name(?!Fa)|ssn|id$/i;
-const ALLOWED_TOP_KEYS = new Set(["meta", "donations", "expenses", "campaigns", "cases", "incomeExpense", "store", "transactions"]);
-const PHONE_SHAPE = /(\d{11}|\d{4}[-\s]?\d{7,})/;
+const ALLOWED_TOP_KEYS = new Set(["meta", "donations", "expenses", "campaigns", "cases", "incomeExpense", "store", "transactions", "statements", "auditReports"]);
+// Phone shapes: Iranian mobile/landline only — 09xx… (with optional separator),
+// 10–11 digit runs starting with 0, or +98/98 international forms. A generic
+// long-digit rule would false-positive on public display text (campaign titles
+// carry year numbers like «1405» and numeric slugs) while missing nothing real:
+// every Iranian phone number matches one of these shapes.
+const PHONE_SHAPE = /(0\d{3}[-\s]?\d{7}|0\d{9,10}|\+?98\d{10,12})/;
 const BANK_SHAPE = /IR\s?\d{24}|\d{16,26}/;
 
 export interface PrivacyScanResult {
@@ -198,7 +264,7 @@ export async function createSnapshot(input: { titleFa: string; periodStart: stri
   return row;
 }
 
-export async function actOnSnapshot(id: string, action: keyof typeof TRANSPARENCY_FLOW | "build", note: string | undefined, actor: { userId: string }, meta: RequestMeta) {
+export async function actOnSnapshot(id: string, action: SnapshotAction, note: string | undefined, actor: { userId: string }, meta: RequestMeta) {
   const snap = await db.transparencySnapshot.findUnique({ where: { id } });
   if (!snap) throw errors.notFound("Snapshot not found");
 
@@ -214,7 +280,7 @@ export async function actOnSnapshot(id: string, action: keyof typeof TRANSPARENC
   }
 
   const expected = TRANSPARENCY_FLOW[snap.status];
-  const target = TRANSPARENCY_FLOW[action as string];
+  const target = ACTION_TARGET_STATUS[action];
   if (!target) throw errors.validation("Unknown action");
   if (expected !== target) {
     throw errors.business(`Illegal transition ${snap.status} → ${target}`, "انتقال وضعیت انتشار معتبر نیست.");
