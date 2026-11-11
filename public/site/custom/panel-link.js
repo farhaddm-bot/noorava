@@ -1,6 +1,7 @@
 /*!
- * panel-link.js — v1.1.1
- * موسسه خیریه نور احسان فاطمی — پیوند «ورود به پنل سازمانی»
+ * panel-link.js — v1.1.2
+ * موسسه خیریه نور احسان فاطمی — پیوند «ورود کاربر»
+ * v1.1.2: عنوان دکمهٔ هدر → «ورود کاربر» (آیتم منوی موبایل بدون تغییر)
  * ---------------------------------------------------------------
  * دو محل درج:
  *   ۱) هدر دسکتاپ/موبایل: بعد از دکمهٔ «حامی شو» (در RTL، آخرین آیتمِ
@@ -22,7 +23,7 @@
   if (window.__necPanelLink) return;
   window.__necPanelLink = true;
 
-  var VERSION = '1.1.1';
+  var VERSION = '1.1.2';
   var MAX_INJECTS = 50;   /* سقف ایمنی در برابر حلقهٔ بی‌نهایت */
   var injects = 0;
 
@@ -52,7 +53,8 @@
     '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect>' +
     '<path d="M7 11V7a5 5 0 0 1 10 0v4"></path><circle cx="12" cy="16" r="1"></circle></svg>';
 
-  var LABEL = 'ورود به پنل سازمانی';
+  var LABEL = 'ورود به پنل سازمانی';      /* آیتم منوی موبایل */
+  var HEADER_LABEL = 'ورود کاربر';        /* دکمهٔ هدر (بالا سمت چپ) */
 
   /* --- ۱) هدر: بعد از دکمهٔ «حامی شو» --- */
   function injectHeader() {
@@ -65,10 +67,10 @@
         var a = document.createElement('a');
         a.className = 'nec-header-panel';
         a.href = '/office';
-        a.setAttribute('aria-label', LABEL);
-        a.title = LABEL;
+        a.setAttribute('aria-label', HEADER_LABEL);
+        a.title = HEADER_LABEL;
         a.setAttribute('data-nec-panel-item', VERSION);
-        a.innerHTML = ICON + '<span class="nec-txt">ورود به پنل</span>';
+        a.innerHTML = ICON + '<span class="nec-txt">ورود کاربر</span>';
         buttons[i].insertAdjacentElement('afterend', a);
         injects++;
         return;
