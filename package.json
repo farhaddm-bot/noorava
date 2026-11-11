@@ -8,6 +8,7 @@
     "start": "NODE_ENV=production bun scripts/ensure-seed.ts && NODE_ENV=production bun .next/standalone/server.js 2>&1 | tee server.log",
     "lint": "eslint .",
     "db:push": "prisma db push --accept-data-loss",
+    "db:seed": "NEC_SEED_AUTORUN=1 bun scripts/seed.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset"

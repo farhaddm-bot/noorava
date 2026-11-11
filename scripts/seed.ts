@@ -1717,9 +1717,17 @@ async function main() {
   console.log(`== Stage 1 seed: done at ${now.toISOString()} ==`);
 }
 
-main()
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
-  })
-  .finally(() => db.$disconnect());
+/**
+ * Auto-run ONLY when executed directly (bun scripts/seed.ts or `bun run db:seed`).
+ * When imported from src/instrumentation.ts (server boot autoseed), the caller
+ * invokes `runSeed()` itself.
+ */
+export { main as runSeed };
+if (process.env.NEC_SEED_AUTORUN === "1") {
+  main()
+    .catch((e) => {
+      console.error(e);
+      process.exit(1);
+    })
+    .finally(() => db.$disconnect());
+}
