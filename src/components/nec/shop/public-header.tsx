@@ -17,7 +17,7 @@ export function PublicHeader() {
           <nav className="flex items-center gap-4 text-sm">
             <Link href="/" className="text-muted-foreground hover:text-primary">بازگشت به سایت</Link>
             <Link href="/donate" className="text-muted-foreground hover:text-primary">کمک مالی</Link>
-            <Link href="/shop" className="font-bold text-primary">فروشگاه دست‌ساز</Link>
+            <Link href="/shop" className="font-bold text-primary">محصولات خیریه</Link>
             <Link href="/account" className="rounded-lg bg-teal-700 px-3 py-1.5 text-white hover:bg-teal-800">حساب کاربری</Link>
           </nav>
         </div>
