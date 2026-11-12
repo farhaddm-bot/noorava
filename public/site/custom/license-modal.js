@@ -1,7 +1,8 @@
 /*!
- * license-modal.js — v1.4.0
+ * license-modal.js — v1.4.1
  * موسسه خیریه نور احسان فاطمی — کارت «مجوز رسمی وزارت کشور» فوتر
  * ---------------------------------------------------------------
+ * v1.4.1: تصحیح به درخواست موسسه — تاریخ تأسیس در مودال ۱۴۰۴ → ۱۴۰۱ (هم‌سو با متن «درباره ما» فوتر)
  * v1.4.0: به درخواست موسسه — مودال با اطلاعات کامل ثبت:
  *   موسسه خیریه نور احسان فاطمی
  *   شناسه ملی: ۱۴۰۱۲۰۴۷۳۰۸
@@ -19,7 +20,7 @@
   if (window.__necLicenseModal) return;
   window.__necLicenseModal = true;
 
-  var VERSION = '1.4.0';
+  var VERSION = '1.4.1';
   var CARD_SELECTOR = 'a[aria-label^="مجوز رسمی وزارت کشور"]';
 
   /* استایل مودال — اسکلت .nec-lightbox از fatimiyeh-campaign.css */
@@ -72,7 +73,7 @@
           '<div class="nec-lic-rows">' +
             '<div class="nec-lic-row"><span>شناسه ملی</span><b>۱۴۰۱۲۰۴۷۳۰۸</b></div>' +
             '<div class="nec-lic-row"><span>شماره ثبت</span><b>۵۵۲۵۷</b></div>' +
-            '<div class="nec-lic-row"><span>تاریخ تأسیس</span><b>سال ۱۴۰۴</b></div>' +
+            '<div class="nec-lic-row"><span>تاریخ تأسیس</span><b>سال ۱۴۰۱</b></div>' +
             '<div class="nec-lic-row"><span>نوع شرکت</span><b>موسسه غیر تجاری</b></div>' +
           '</div>' +
         '</div>' +
