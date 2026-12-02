@@ -4,10 +4,12 @@ import { OfficeTopbar } from "@/components/nec/office/topbar";
 import { breadcrumbsFor } from "@/components/nec/office/nav-config";
 
 /**
- * Office shell layout — RTL sidebar (264px), topbar with breadcrumbs + global
- * search + notification center + user menu. The layout guard redirects to
- * /office/login without a valid office session; each page still re-verifies
- * its own permission (menu visibility is cosmetic only — SPEC §4).
+ * Office shell layout v2.0.0 — glass-neon edition. RTL sidebar (264px), topbar
+ * with breadcrumbs + global search + notification center + user menu. The
+ * layout guard redirects to /office/login without a valid office session; each
+ * page still re-verifies its own permission (menu visibility is cosmetic only
+ * — SPEC §4). Visual layer only: .glass-canvas activates the glass-neon token
+ * set from globals.css; no guard, permission, or data behavior is changed.
  */
 export default async function OfficePanelLayout({ children }: { children: React.ReactNode }) {
   const actor = await requireActorPage("office", "/office");
@@ -15,7 +17,7 @@ export default async function OfficePanelLayout({ children }: { children: React.
   const roleNames = actor.roles.map((r) => r.nameFa).join(" · ");
   const sidebarActor = { roles: actor.roles, permissions: [...actor.permissions] };
   return (
-    <div className="min-h-screen bg-brand-surface text-office">
+    <div className="glass-canvas min-h-screen text-office">
       <OfficeSidebar actor={sidebarActor} />
       <div className="flex min-h-screen flex-col lg:ps-64">
         <OfficeTopbar

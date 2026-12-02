@@ -119,3 +119,164 @@
     background: transparent;
   }
 }
+
+/* ============================================================
+   NEC Glass-Neon Design System — v2.0.0 (app-version 2.0.0)
+   Brand-derived from the public website identity (teal #0f766e →
+   neon #2dd4bf, amber #92400e → neon #fbbf24) on a deep dark
+   glass canvas. Opt-in: add .glass-canvas to a shell wrapper to
+   activate the scoped token overrides — every descendant using
+   bg-card / text-foreground / … adopts the glass look without
+   touching business logic or RBAC (docs/UI_Glass_Neon_v2.md).
+   ============================================================ */
+
+.glass-canvas {
+  /* Scoped token overrides (mirror of :root, glass-neon edition) */
+  --background: #0a1216;
+  --foreground: #e6f4f1;
+  --card: rgba(17, 34, 39, 0.66);
+  --card-foreground: #e6f4f1;
+  --popover: rgba(9, 20, 24, 0.94);
+  --popover-foreground: #e6f4f1;
+  --primary: #2dd4bf;
+  --primary-foreground: #04201c;
+  --secondary: rgba(45, 212, 191, 0.12);
+  --secondary-foreground: #99f6e4;
+  --muted: rgba(255, 255, 255, 0.045);
+  --muted-foreground: #8ea8a3;
+  --accent: rgba(45, 212, 191, 0.10);
+  --accent-foreground: #99f6e4;
+  --destructive: #fb7185;
+  --border: rgba(45, 212, 191, 0.15);
+  --input: rgba(45, 212, 191, 0.22);
+  --ring: #2dd4bf;
+  --sidebar: rgba(7, 16, 20, 0.78);
+  --sidebar-foreground: #cfe9e4;
+  --sidebar-primary: #2dd4bf;
+  --sidebar-primary-foreground: #04201c;
+  --sidebar-accent: rgba(45, 212, 191, 0.10);
+  --sidebar-accent-foreground: #99f6e4;
+  --sidebar-border: rgba(45, 212, 191, 0.15);
+  --sidebar-ring: #2dd4bf;
+  --brand-surface: #0a1216;
+  --brand-accent: #fbbf24;
+  --state-success: #34d399;
+  --state-warning: #fbbf24;
+  --state-danger: #fb7185;
+  --state-info: #38bdf8;
+
+  color: var(--foreground);
+  background:
+    radial-gradient(1100px 560px at 88% -8%, rgba(45, 212, 191, 0.12), transparent 62%),
+    radial-gradient(820px 460px at 8% 108%, rgba(251, 191, 36, 0.07), transparent 55%),
+    radial-gradient(700px 380px at 50% 45%, rgba(14, 116, 144, 0.10), transparent 60%),
+    linear-gradient(180deg, #0a1318 0%, #060b0e 100%);
+}
+
+.glass-canvas ::-webkit-scrollbar-thumb {
+  background: rgba(45, 212, 191, 0.22);
+  border-radius: 8px;
+}
+.glass-canvas ::-webkit-scrollbar-thumb:hover {
+  background: rgba(45, 212, 191, 0.35);
+}
+
+/* Glass surfaces: blur + soft neon shadow on every card */
+.glass-canvas [data-slot="card"],
+.glass-canvas div[class*="bg-card"] {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgba(2, 8, 10, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Shell helpers */
+.glass-side {
+  box-shadow: -18px 0 44px rgba(2, 8, 10, 0.35);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.glass-topbar {
+  background: rgba(9, 20, 24, 0.72);
+  border-bottom: 1px solid rgba(45, 212, 191, 0.14);
+  box-shadow: 0 10px 34px rgba(2, 8, 10, 0.30);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* KPI card with neon spine */
+.glass-kpi {
+  position: relative;
+  overflow: hidden;
+}
+.glass-kpi::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(180deg, #2dd4bf, rgba(45, 212, 191, 0.05));
+  box-shadow: 0 0 12px rgba(45, 212, 191, 0.5);
+  border-radius: 999px;
+}
+
+/* Active nav item glow */
+.neon-active {
+  box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.35), 0 0 18px rgba(45, 212, 191, 0.35);
+}
+
+/* Neon typography accent */
+.neon-text {
+  color: #2dd4bf;
+  text-shadow: 0 0 12px rgba(45, 212, 191, 0.45);
+}
+
+/* Neon hairline divider */
+.glass-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(45, 212, 191, 0.35), transparent);
+}
+
+/* Glass chip/badge */
+.glass-badge {
+  background: rgba(45, 212, 191, 0.10);
+  border: 1px solid rgba(45, 212, 191, 0.25);
+  color: #99f6e4;
+}
+
+/* Balance card with corner aurora orb */
+.neon-balance {
+  position: relative;
+  overflow: hidden;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.neon-balance::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: -30px;
+  top: -30px;
+  width: 90px;
+  height: 90px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(45, 212, 191, 0.22), transparent 70%);
+}
+
+@keyframes nec-neon-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 10px rgba(45, 212, 191, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(45, 212, 191, 0.5);
+  }
+}
+.neon-pulse {
+  animation: nec-neon-pulse 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neon-pulse {
+    animation: none;
+  }
+}

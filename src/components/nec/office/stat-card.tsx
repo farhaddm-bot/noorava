@@ -1,13 +1,15 @@
+"use client";
+
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toFaDigits } from "@/lib/jalali";
 import type { StatCard as StatCardType } from "@/modules/identity/stats.service";
 
-/** Dashboard KPI card — live values from real queries; pending modules labeled. */
+/** Dashboard KPI card v2 (glass-neon) — live values from real queries; pending modules labeled. */
 export function StatCardView({ card }: { card: StatCardType }) {
   const body = (
     <Card
-      className={`h-full transition-shadow ${card.link && card.status === "live" ? "hover:shadow-md" : ""} ${
+      className={`glass-kpi h-full transition-shadow ${card.link && card.status === "live" ? "hover:shadow-lg" : ""} ${
         card.status === "pending" ? "border-dashed" : ""
       }`}
     >
@@ -20,7 +22,7 @@ export function StatCardView({ card }: { card: StatCardType }) {
             </Badge>
           ) : null}
         </div>
-        <p className={`mt-2 text-2xl font-extrabold ${card.status === "pending" ? "text-muted-foreground/50" : "text-foreground"} ltr-iso text-start`}>
+        <p className={`mt-2 text-2xl font-extrabold ${card.status === "pending" ? "text-muted-foreground/50" : "neon-text"} ltr-iso text-start`}>
           {toFaDigits(card.value.toLocaleString("en-US"))}
         </p>
         {card.status === "pending" && (

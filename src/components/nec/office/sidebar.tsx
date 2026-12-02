@@ -36,7 +36,7 @@ function NavTree({ actor, onNavigate }: { actor: SidebarActor; onNavigate?: () =
                 className={cn(
                   "flex items-center justify-between rounded-lg px-3 py-2 text-[13px] transition-colors",
                   active
-                    ? "bg-primary font-bold text-primary-foreground"
+                    ? "neon-active bg-primary font-bold text-primary-foreground"
                     : "text-sidebar-foreground hover:bg-sidebar-accent",
                 )}
               >
@@ -83,16 +83,16 @@ function SidebarBody({ actor, onNavigate }: { actor: SidebarActor; onNavigate?: 
       <div className="border-t px-4 py-3 text-[11px] leading-relaxed text-muted-foreground">
         پنل سازمانی موسسه خیریه نور احسان فاطمی
         <br />
-        <span className="ltr-iso">Noor Ehsan Fatemi CMS · v1.0</span>
+        <span className="ltr-iso">Noor Ehsan Fatemi CMS · v2.0.0 (glass-neon)</span>
       </div>
     </div>
   );
 }
 
-/** Desktop fixed sidebar (RTL start side). */
+/** Desktop fixed sidebar (RTL start side) — glass-neon edition. */
 export function OfficeSidebar({ actor }: { actor: SidebarActor }) {
   return (
-    <aside className="fixed inset-y-0 start-0 z-40 hidden w-64 border-e bg-sidebar lg:block">
+    <aside className="glass-side fixed inset-y-0 start-0 z-40 hidden w-64 border-e bg-sidebar lg:block">
       <SidebarBody actor={actor} />
     </aside>
   );
@@ -108,7 +108,7 @@ export function MobileNavButton({ actor }: { actor: SidebarActor }) {
           <Menu className="h-5 w-5" />
         </Button>
       </SheetTrigger>
-      <SheetContent side="right" className="w-72 bg-sidebar p-0">
+      <SheetContent side="right" className="glass-canvas w-72 bg-sidebar p-0">
         <SheetTitle className="sr-only">ناوبری پنل سازمانی</SheetTitle>
         <SidebarBody actor={actor} onNavigate={() => setOpen(false)} />
       </SheetContent>
